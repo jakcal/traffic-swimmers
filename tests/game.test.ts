@@ -108,6 +108,7 @@ class FakeElement extends EventTarget {
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
   closest() { return this.isButton ? this : null; }
   setPointerCapture() {}
+  getBoundingClientRect() { return { left: 0, width: this.clientWidth }; }
   animate() {}
   blur() {}
   click() { if (!this.disabled) this.dispatchEvent(new Event('click')); }
@@ -135,8 +136,11 @@ const buzzes: (number | number[])[] = [];
 const byId = (id: string) => elements.get(id)!;
 const mode = () => byId('frame').dataset.mode;
 const key = (code: string, type = 'keydown') => windowEvents.dispatchEvent(Object.assign(new Event(type), { code }));
-const pointer = (type: string, x: number, y: number) =>
-  byId('frame').dispatchEvent(Object.assign(new Event(type), { pointerId: 1, clientX: x, clientY: y }));
+function pointer(type: string, x: number, y: number, target = 'frame') {
+  const event = Object.assign(new Event(type), { pointerId: 1, clientX: x, clientY: y });
+  Object.defineProperty(event, 'target', { value: byId(target) }); // events do not bubble here
+  byId('frame').dispatchEvent(event);
+}
 function frames(count: number) {
   for (let i = 0; i < count; i++) nextFrame(now += 1000 / 60);
 }
@@ -148,6 +152,8 @@ function driveUntil(done: () => boolean) {
 beforeAll(async () => {
   for (const [, id, rest] of html.matchAll(/ id="(\w+)"([^>]*)>/g)) {
     elements.set(id!, Object.assign(new FakeElement(), { id, hidden: rest!.includes('hidden') }));
+    const pedal = /data-pedal="(\w+)"/.exec(rest!)?.[1];
+    if (pedal) elements.get(id!)!.dataset.pedal = pedal;
   }
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('document', page);
@@ -200,7 +206,8 @@ test('drive, pause, resume, crash and see the score', () => {
   expect(sound.calls).toEqual(['world coast', 'unlock']);
   expect(byId('popups').children[0]!.textContent).toBe('Sunset Coast');
 
-  pointer('pointerdown', 100, 400);
+  pointer('pointerdown', 100, 400, 'gas');
+  expect(games[0]!.input).toEqual({ gas: true, brake: false });
   frames(10);
   const gasSpeed = Number(byId('speed').textContent);
   pointer('pointermove', 140, 400);

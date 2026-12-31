@@ -1,9 +1,9 @@
 # Traffic Swimmers
 
-Vertical, one-thumb traffic racer for the browser. Three.js and TypeScript, no game engine.
+Vertical traffic racer for the browser. Three.js and TypeScript, no game engine.
 It installs to the home screen and works offline after the first visit.
 
-Swipe to change lanes, hold to accelerate, swipe down and hold to brake.
+Swipe or tap a side to change lanes, pedals for gas and brake. A thumb on a pedal can swipe too.
 On a keyboard: arrow keys or WASD, space for gas, escape to pause.
 
 From level 3 on, near misses and gas bring the police. Cut close past traffic so that they run into it,

@@ -9,7 +9,7 @@ import { createMenu } from './menu';
 import { createNotices } from './notices';
 import { createProgress } from './progress';
 import { keepAwake } from './pwa';
-import { createSim, laneX, TUNE } from './sim';
+import { createSim, laneX, LANES, TUNE } from './sim';
 import type { SimEvent, TrafficCar } from './sim';
 import { createView } from './view';
 import type { Crash } from './view';
@@ -44,8 +44,14 @@ const view = openView();
 
 const input = createInput(frame, {
   mode: () => mode,
-  steer: sim.steer,
+  steer(dir, fresh) {
+    // Only a deliberate swipe scrapes the rail, not the tail of a long one.
+    if (!fresh && (s.lane + dir < 0 || s.lane + dir >= LANES)) return;
+    sim.steer(dir);
+  },
   pedals(gas, brake) {
+    el('gas').classList.toggle('on', gas);
+    el('brake').classList.toggle('on', brake);
     sim.input.gas = gas;
     sim.input.brake = brake;
   },
@@ -142,6 +148,7 @@ function onEvent(...event: SimEvent) {
   switch (name) {
     case 'steer':
       audio.steer();
+      navigator.vibrate?.(8);
       break;
     case 'nearMiss':
       audio.nearMiss(data.combo, data.side);

@@ -1,12 +1,13 @@
-// Hold = gas, swipe sideways = change lane, swipe down and hold = brake.
-// Pointers are tracked separately so one thumb can hold while the other swipes.
+// Pedals for gas and brake. Swipe anywhere to steer, also with the thumb that holds a pedal,
+// or tap the road left or right of the middle.
 import type { AudioFrame } from './audio/types';
 
 export type Mode = AudioFrame['mode'];
 
 export interface InputActions {
   mode(): Mode;
-  steer(dir: number): void;
+  /** `fresh`: a new swipe or key press, not the same swipe going on. */
+  steer(dir: number, fresh: boolean): void;
   pedals(gas: boolean, brake: boolean): void;
   start(): void;
   pause(): void;
@@ -16,17 +17,30 @@ export interface InputActions {
 }
 
 interface Pointer {
-  /** Where the current swipe began. */
+  pedal: string | undefined;
+  downX: number;
+  downAt: number;
+  /** Last position and when it was seen. */
   x: number;
-  y: number;
-  /** Direction of the last lane change of this finger, 0 if none. */
+  at: number;
+  /** Follows the finger with a delay: only quick movement gets away from it. */
+  anchor: number;
+  /** Direction and place of the last lane change of this finger, 0 if none. */
   dir: number;
-  /** The furthest it went that way. */
-  far: number;
-  brake: boolean;
+  from: number;
+  /** The finger has slowed down since, so moving on the same way is a new swipe. */
+  ready: boolean;
+  /** Can still become a tap. */
+  tap: boolean;
 }
 
-const SWIPE = 30; // pixels
+// Pixels and milliseconds.
+const SWIPE = 16;
+const NEXT_LANE = 110;
+const REARM = 8;
+const SETTLE = 200;
+const TAP_TIME = 220;
+const TAP_MOVE = 9;
 const GAS = ['ArrowUp', 'KeyW', 'Space'];
 const BRAKE = ['ArrowDown', 'KeyS'];
 const LEFT = ['ArrowLeft', 'KeyA'];
@@ -41,46 +55,66 @@ export function createInput(frame: HTMLElement, actions: InputActions) {
   const keys = new Set<string>();
 
   function refreshPedals() {
+    let gas = GAS.some((k) => keys.has(k));
     let brake = BRAKE.some((k) => keys.has(k));
-    for (const p of pointers.values()) brake ||= p.brake;
-    actions.pedals(pointers.size > 0 || GAS.some((k) => keys.has(k)), brake);
+    for (const p of pointers.values()) {
+      gas ||= p.pedal === 'gas';
+      brake ||= p.pedal === 'brake';
+    }
+    actions.pedals(gas, brake);
+  }
+
+  function steer(p: Pointer, dir: number, fresh: boolean) {
+    p.dir = dir;
+    p.from = p.x;
+    p.anchor = p.x - dir * SWIPE; // catches up once the finger slows down
+    p.ready = p.tap = false;
+    actions.steer(dir, fresh);
   }
 
   frame.addEventListener('pointerdown', (e) => {
     if (onButton(e)) return;
-    if (actions.mode() === 'paused') actions.resume();
+    const resumed = actions.mode() === 'paused';
+    if (resumed) actions.resume();
     if (actions.mode() !== 'play') return;
     frame.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, dir: 0, far: e.clientX, brake: false });
+    const x = e.clientX, at = e.timeStamp;
+    const { pedal } = (e.target as HTMLElement).dataset;
+    pointers.set(e.pointerId, {
+      pedal, downX: x, downAt: at, x, at, anchor: x, dir: 0, from: x, ready: true, tap: !pedal && !resumed,
+    });
     refreshPedals();
   });
+  // Only sideways movement counts, so a slanted swipe works too.
   frame.addEventListener('pointermove', (e) => {
     const p = pointers.get(e.pointerId);
     if (!p || actions.mode() !== 'play') return;
-    if ((e.clientX - p.far) * p.dir > 0) p.far = e.clientX;
-    // One flick = one lane: the next lane the same way takes twice the travel,
-    // and the way back counts from the furthest point, so a little drift does nothing.
-    const back = e.clientX - p.far;
-    const dx = back * p.dir < 0 ? back : (e.clientX - p.x) / (p.dir ? 2 : 1);
-    const dy = e.clientY - p.y;
-    if (Math.abs(dx) > SWIPE && Math.abs(dx) > Math.abs(dy)) {
-      p.dir = Math.sign(dx);
-      p.x = p.far = e.clientX;
-      p.y = e.clientY;
-      actions.steer(p.dir);
-    } else if (Math.abs(dy) > SWIPE * 1.4 && Math.abs(dy) > Math.abs(dx)) {
-      p.brake = dy > 0;
-      p.dir = 0;
-      p.x = p.far = e.clientX;
-      p.y = e.clientY;
-      refreshPedals();
+    p.anchor += (p.x - p.anchor) * (1 - Math.exp(-Math.max(0, e.timeStamp - p.at) / SETTLE));
+    if (Math.abs(p.x - p.anchor) < REARM) p.ready = true;
+    p.x = e.clientX;
+    p.at = e.timeStamp;
+    if (Math.abs(p.x - p.downX) > TAP_MOVE) p.tap = false;
+
+    const moved = p.x - p.anchor;
+    const dir = Math.sign(moved);
+    if (Math.abs(moved) >= SWIPE) {
+      if (p.ready || dir !== p.dir) steer(p, dir, true);
+      else p.anchor = p.x - dir * SWIPE; // turning around takes the same short way at any moment
     }
+    // One flick is one lane, however long; a drag across the screen takes more.
+    if (p.dir && (p.x - p.from) * p.dir >= NEXT_LANE) steer(p, p.dir, false);
   });
-  const lift = (e: PointerEvent) => {
-    if (pointers.delete(e.pointerId)) refreshPedals();
+  const lift = (e: PointerEvent, tapped: boolean) => {
+    const p = pointers.get(e.pointerId);
+    if (!p) return;
+    pointers.delete(e.pointerId);
+    refreshPedals();
+    if (!tapped || !p.tap || actions.mode() !== 'play' || e.timeStamp - p.downAt > TAP_TIME) return;
+    const { left, width } = frame.getBoundingClientRect();
+    actions.steer(p.downX < left + width / 2 ? -1 : 1, false);
   };
-  frame.addEventListener('pointerup', lift);
-  frame.addEventListener('pointercancel', lift);
+  frame.addEventListener('pointerup', (e) => lift(e, true));
+  frame.addEventListener('pointercancel', (e) => lift(e, false));
   frame.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function menuKey(e: KeyboardEvent) {
@@ -109,8 +143,8 @@ export function createInput(frame: HTMLElement, actions: InputActions) {
       actions.pause();
       return;
     } else {
-      if (LEFT.includes(e.code)) actions.steer(-1);
-      if (RIGHT.includes(e.code)) actions.steer(1);
+      if (LEFT.includes(e.code)) actions.steer(-1, true);
+      if (RIGHT.includes(e.code)) actions.steer(1, true);
     }
     keys.add(e.code);
     refreshPedals();

@@ -57,7 +57,19 @@
   #score { font-size: 54px; font-weight: 800; line-height: 1; text-align: center; }
   #comboTrack { width: 110px; height: 5px; margin: 8px auto 0; border-radius: 3px; overflow: hidden; }
   #combo { height: 100%; background: #ffe21a; transform-origin: center; transform: scaleX(0); }
-  #speedo { font-size: 18px; }
+  #speedo { align-self: center; font-size: 18px; line-height: 1.1; text-align: center; }
+
+  .pedal {
+    display: none; place-items: center; position: absolute; bottom: calc(env(safe-area-inset-bottom) + 18px);
+    width: min(31%, 150px); height: 112px; border-radius: 22px; touch-action: none; cursor: pointer;
+    font-size: 23px; font-weight: 800; background: rgba(28, 20, 52, .5); border: 2px solid rgba(255, 255, 255, .5);
+  }
+  [data-mode=play] .pedal { display: grid; }
+  #brake { left: 14px; }
+  #gas { right: 14px; height: 140px; }
+  .pedal.on { transform: scale(.95); }
+  #brake.on { background: #d42a35; border-color: #fff; }
+  #gas.on { color: #26203f; background: #ffe21a; border-color: #fff; }
   #speed { font-size: 46px; font-weight: 800; font-style: italic; line-height: 1; }
 
   /* Police: wanted stars, the open lane of a roadblock, and how close they are to stopping you. */
@@ -86,8 +98,8 @@
   #aimRight { justify-content: flex-end; background: linear-gradient(-90deg, rgba(255, 90, 31, .8), transparent 26%); }
   [data-mode=over] .aim { display: none; }
 
-  /* The lane of a police car that is outside the picture, below the speed. */
-  .mark { top: auto; bottom: calc(env(safe-area-inset-bottom) + 3px); height: 16px; }
+  /* The lane of a police car that is outside the picture, above the pedals. */
+  .mark { top: auto; bottom: calc(env(safe-area-inset-bottom) + 164px); height: 16px; }
   .mark::before {
     content: ""; display: block; width: 46px; height: 16px; margin: auto; background: linear-gradient(90deg, #ff2436 50%, #2f66ff 50%);
     clip-path: polygon(50% 0, 100% 100%, 0 100%);
@@ -223,8 +235,11 @@
       <div id="lanes" hidden><i id="lane0"></i><i id="lane1"></i><i id="lane2"></i><i id="lane3"></i></div>
       <div id="bustBox" hidden>Break free<div id="bustTrack"><div id="bust"></div></div></div>
     </div>
-    <div id="speedo">Level <span id="level">1</span><br><span id="speed">0</span> km/h</div>
+    <div id="speedo">Level <span id="level">1</span><br><span id="speed">0</span><br>km/h</div>
   </div>
+
+  <div id="brake" class="pedal" data-pedal="brake">Brake</div>
+  <div id="gas" class="pedal" data-pedal="gas">Gas</div>
 
   <section id="menu" class="layer screen">
     <h1>Traffic<br>Swimmers</h1>
@@ -249,7 +264,7 @@
       <div>Handling <span><i id="barGrip"></i></span></div>
     </div>
     <div id="worlds" role="group" aria-label="Starting world"></div>
-    <p class="how"><b>Swipe</b> to steer · <b>Hold</b> for gas · <b>Swipe down</b> to brake</p>
+    <p class="how"><b>Swipe</b> or <b>tap a side</b> to steer · <b>Pedals</b> for gas and brake</p>
     <button class="go">Drive</button>
   </section>
 
