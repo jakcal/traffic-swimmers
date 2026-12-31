@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a2f7d"/>
+      <stop offset=".55" stop-color="#e0527a"/>
+      <stop offset="1" stop-color="#ffb04a"/>
+    </linearGradient>
+    <linearGradient id="road" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4b3a68"/>
+      <stop offset="1" stop-color="#221c38"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <circle cx="256" cy="196" r="92" fill="#ffe21a"/>
+  <rect y="216" width="512" height="296" fill="#2c2350"/>
+  <path d="M206 216h100L560 512H-48z" fill="url(#road)"/>
+  <path d="M206 216h8L-14 512h-34zM306 216h-8l228 296h34z" fill="#ffb04a"/>
+  <path d="M235 216h4l-90 296h-28zM277 216h-4l90 296h28z" fill="#fff" opacity=".85"/>
+  <g>
+    <ellipse cx="256" cy="404" rx="136" ry="18" fill="#120e20" opacity=".6"/>
+    <rect x="136" y="346" width="48" height="60" rx="12" fill="#120e20"/>
+    <rect x="328" y="346" width="48" height="60" rx="12" fill="#120e20"/>
+    <path d="M190 206q4-12 18-12h96q14 0 18 12l26 66H164z" fill="#f4f1ea"/>
+    <path d="M202 214h108l20 54H182z" fill="#1d2140"/>
+    <path d="M150 266h212q18 0 20 20l4 70q0 20-18 20H144q-18 0-18-20l4-70q2-20 20-20z" fill="#f4f1ea"/>
+    <rect x="140" y="288" width="66" height="28" rx="8" fill="#ff1f3d"/>
+    <rect x="306" y="288" width="66" height="28" rx="8" fill="#ff1f3d"/>
+    <rect x="222" y="292" width="68" height="22" rx="4" fill="#26203f"/>
+    <path d="M160 340h192l-10 36H170z" fill="#26203f"/>
+  </g>
+</svg>

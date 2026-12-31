@@ -1,7 +1,30 @@
-// Player cars. top: cruise multiplier, boost: extra m/s on gas,
-// accel: m/s², grip: sideways m/s in a lane change, w/l: metres (also the hitbox).
-// Shapes live in carmodels.js under the same id.
-export const CARS = [
+export type CarId =
+  | 'gti' | 'm3e46' | 'm3gtr' | 'm4' | 'p911' | 'r34'
+  | 'gtr' | 'supra' | 'rs6' | 'f40' | 'huracan' | 'g63';
+
+/** Traffic shapes. Their collision sizes live in the sim. */
+export type TrafficId = 'sedan' | 'van' | 'truck';
+
+/** A player car. Its shape lives in models.ts under the same id. */
+export interface Car {
+  id: CarId;
+  name: string;
+  /** Default colour. */
+  paint: string;
+  /** Metres, also the hitbox. */
+  w: number;
+  l: number;
+  /** Cruise speed multiplier. */
+  top: number;
+  /** Extra m/s on gas. */
+  boost: number;
+  /** m/s² */
+  accel: number;
+  /** Sideways m/s in a lane change. */
+  grip: number;
+}
+
+export const CARS: readonly Car[] = [
   { id: 'gti', name: 'Golf GTI', paint: '#eceae4', w: 1.79, l: 4.28, top: 0.93, boost: 15, accel: 13, grip: 21 },
   { id: 'm3e46', name: 'BMW M3 E46', paint: '#1f86dc', w: 1.78, l: 4.49, top: 0.97, boost: 17, accel: 15, grip: 23 },
   { id: 'm3gtr', name: 'BMW M3 GTR E46', paint: '#c8cdd3', w: 1.9, l: 4.52, top: 1.05, boost: 22, accel: 19, grip: 25 },

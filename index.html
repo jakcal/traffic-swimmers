@@ -4,16 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#3a3a78">
+<meta name="description" content="One-thumb traffic racer for your phone. Free, works offline.">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Swimmers">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
 <title>Traffic Swimmers</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<script>
+  // The game's own script failed to download. Such errors do not bubble.
+  addEventListener('error', (e) => {
+    if (e.target instanceof HTMLScriptElement) document.documentElement.classList.add('broken');
+  }, true);
+</script>
 <style>
   * { box-sizing: border-box; margin: 0; }
-  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #17162b; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #17162b; touch-action: none; }
   body {
     display: grid; place-items: center; color: #fff;
     font: 700 16px/1.2 "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
     user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
   }
   /* Full screen on phones, 9:16 frame on anything wider. */
   #frame {
@@ -21,6 +36,8 @@
     height: 100vh; height: 100dvh; width: min(100vw, 56.25vh); width: min(100vw, 56.25dvh);
   }
   @media (max-aspect-ratio: 3/4) { #frame { width: 100vw; } }
+  /* Installed on iOS, dvh can leave out the status bar. There are no browser bars, so vh is right. */
+  @media (display-mode: standalone), (display-mode: fullscreen) { html, #frame { height: 100vh; } }
   #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .layer { position: absolute; inset: 0; pointer-events: none; }
   #flash { background: #fff; opacity: 0; }
@@ -33,6 +50,7 @@
     padding: calc(env(safe-area-inset-top) + 18px) 20px calc(env(safe-area-inset-bottom) + 22px);
     display: flex; flex-direction: column; justify-content: space-between;
     text-shadow: 0 2px 8px rgba(30, 15, 50, .5); font-variant-numeric: tabular-nums;
+    background: linear-gradient(rgba(28, 20, 52, .38), transparent 24%); /* white on snow */
     opacity: 0; transition: opacity .2s;
   }
   [data-mode=play] #hud, [data-mode=paused] #hud { opacity: 1; }
@@ -54,18 +72,42 @@
     100% { transform: translate(-50%, -70px) scale(1); opacity: 0; }
   }
 
-  .banner { left: 50%; top: 24%; font-size: 50px; color: #fff; white-space: nowrap; animation-duration: 1.3s; }
+  .banner { left: 50%; top: 24%; font-size: 44px; color: #fff; white-space: nowrap; animation-duration: 1.8s; }
+  .banner small { font-size: 20px; }
 
-  .picker { display: flex; align-items: center; width: 100%; max-width: 340px; }
-  .picker button { width: 52px; height: 52px; border-radius: 14px; font-size: 30px; line-height: 1; color: #fff; background: rgba(28, 20, 52, .55); }
+  /* Start menu: texts at the top and bottom, the car in the gap between them.
+     Sized for 360 x 640, and still usable with browser bars around it. */
+  #menu {
+    align-items: stretch; padding: calc(env(safe-area-inset-top) + 14px) 18px calc(env(safe-area-inset-bottom) + 14px);
+    background: linear-gradient(rgba(28, 20, 52, .3), transparent 22%, transparent 48%, rgba(28, 20, 52, .72));
+  }
+  #menuBest { margin-top: 6px; text-align: left; font-size: 18px; }
+  #carView { flex: 1; min-height: 0; }
+  .picker { display: flex; align-items: center; }
+  .picker button { width: 48px; height: 48px; border-radius: 14px; font-size: 30px; line-height: 1; color: #fff; background: rgba(28, 20, 52, .6); }
   .which { flex: 1; }
-  .which small { font-size: 15px; }
-  #carName { font-size: 27px; font-weight: 800; }
-  .bars { width: 100%; max-width: 340px; margin: 12px 0 16px; font-size: 16px; text-align: left; }
-  .bars div { display: grid; grid-template-columns: 96px 1fr; align-items: center; line-height: 1.5; }
-  .bars span { height: 7px; border-radius: 4px; background: rgba(28, 20, 52, .5); overflow: hidden; }
+  .which small { font-size: 14px; }
+  #carName { font-size: 23px; font-weight: 800; line-height: 1.1; white-space: nowrap; }
+  .bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 6px 0 12px; font-size: 14px; text-align: left; }
+  .bars span { display: block; height: 6px; margin-top: 3px; border-radius: 3px; background: rgba(255, 255, 255, .22); overflow: hidden; }
   .bars i { display: block; height: 100%; background: #ffe21a; transition: width .2s; }
-  .plain { margin-top: 10px; padding: 14px 20px; font-size: 20px; color: #fff; background: none; }
+  #worlds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  #worlds button {
+    height: 46px; padding: 0; border-radius: 12px; font-size: 14px; line-height: 1.15;
+    color: #fff; background: rgba(28, 20, 52, .6);
+  }
+  #worlds span { display: block; text-transform: capitalize; }
+  #worlds small { font-size: 13px; }
+  #worlds button:disabled { color: rgba(255, 255, 255, .72); background: rgba(28, 20, 52, .38); cursor: default; }
+  #worlds [aria-pressed=true] { color: #26203f; background: #ffe21a; text-shadow: none; }
+  .how { margin: 10px 0; font-size: 14px; }
+  .how b { color: #ffe21a; }
+  @media (max-height: 590px) { .how { display: none; } #worlds { margin-bottom: 12px; } }
+
+  #notices { display: flex; flex-direction: column; align-items: flex-start; font-size: 14px; }
+  #overNotices #notices { align-items: center; }
+  #notices button { min-height: 44px; padding: 0; color: #fff; background: none; text-decoration: underline; text-underline-offset: 3px; }
+  #notices p { padding-top: 6px; }
 
   .screen {
     display: none; flex-direction: column; align-items: center; text-align: center;
@@ -76,27 +118,45 @@
   #over, #paused { background: rgba(28, 20, 52, .6); }
   #paused { justify-content: center; }
   .spacer { flex: 1; }
-  h1 { font-size: 66px; line-height: .86; font-weight: 800; font-style: italic; letter-spacing: -.02em; }
+  h1 { font-size: 42px; line-height: .86; font-weight: 800; font-style: italic; letter-spacing: -.02em; text-align: left; }
+  @media (min-height: 740px) { h1 { font-size: 56px; } }
   h2 { font-size: 34px; font-weight: 800; }
   .sub { margin-top: 12px; font-size: 19px; }
   #final { margin-top: 10px; font-size: 92px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
   #record { font-size: 24px; color: #ffe21a; }
-  .how { list-style: none; padding: 0; margin-bottom: 16px; font-size: 16px; line-height: 1.45; }
-  .how b { color: #ffe21a; }
   button { font: inherit; border: 0; cursor: pointer; pointer-events: auto; touch-action: manipulation; }
   .go {
     width: 100%; max-width: 300px; padding: 18px; border-radius: 16px;
     font-size: 26px; font-weight: 800; color: #26203f; background: #ffe21a;
   }
+  #menu .go { max-width: none; padding: 0; height: 56px; }
+  .plain { margin-top: 10px; padding: 14px 20px; font-size: 20px; color: #fff; background: none; }
   .go:active { transform: scale(.97); }
   button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-  #mute {
-    position: absolute; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 18px);
-    min-height: 44px; padding: 0 12px; border-radius: 12px; font-size: 15px;
+  #mute, #pause {
+    position: absolute; top: calc(env(safe-area-inset-top) + 14px); height: 44px; border-radius: 12px;
     color: #fff; background: rgba(28, 20, 52, .45);
   }
-  [data-mode=menu] #mute, [data-mode=over] #mute { bottom: auto; top: calc(env(safe-area-inset-top) + 14px); }
-  @media (prefers-reduced-motion: reduce) { .popup { animation-duration: .8s; animation-timing-function: steps(1); } }
+  #mute { right: 12px; padding: 0 12px; font-size: 15px; }
+  /* Only the pause button while driving, away from the thumb. */
+  [data-mode=play] #mute, [data-mode=crash] #mute { display: none; }
+  #pause { display: none; left: 12px; width: 44px; }
+  [data-mode=play] #pause { display: block; }
+  #pause::before { content: ""; display: block; width: 14px; height: 16px; margin: auto; border: solid; border-width: 0 5px; }
+  #problem {
+    display: none; position: fixed; inset: 0; z-index: 11; padding: 28px; background: #17162b;
+    flex-direction: column; align-items: center; justify-content: center; gap: 24px; text-align: center; font-size: 22px;
+  }
+  .broken #problem { display: flex; }
+  /* Phones on their side only: tablets are taller, desktops have a fine pointer. */
+  #turn { display: none; }
+  @media (orientation: landscape) and (max-height: 500px) and (hover: none) and (pointer: coarse) {
+    #turn {
+      position: fixed; inset: 0; z-index: 10; display: grid; place-items: center;
+      font-size: 26px; background: #17162b; touch-action: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) { .popup { animation-timing-function: steps(1); } }
 </style>
 </head>
 <body>
@@ -115,9 +175,17 @@
   </div>
 
   <section id="menu" class="layer screen">
-    <h1>Traffic Swimmers</h1>
-    <p id="menuBest" class="sub"></p>
-    <div class="spacer"></div>
+    <h1>Traffic<br>Swimmers</h1>
+    <p id="menuBest"></p>
+    <div id="menuNotices">
+      <div id="notices">
+        <button id="update" hidden>Update ready, tap to load it</button>
+        <button id="install" hidden>Install the game</button>
+        <p id="iosHint" hidden>To install: Share, then Add to Home Screen</p>
+        <p id="offline" hidden></p>
+      </div>
+    </div>
+    <div id="carView"></div>
     <div class="picker">
       <button id="prev" aria-label="Previous car">‹</button>
       <div class="which"><div id="carName" aria-live="polite"></div><small id="carCount"></small></div>
@@ -128,11 +196,8 @@
       <div>Acceleration <span><i id="barAccel"></i></span></div>
       <div>Handling <span><i id="barGrip"></i></span></div>
     </div>
-    <ul class="how">
-      <li><b>Swipe</b> to change lanes</li>
-      <li><b>Hold</b> to accelerate, double distance points</li>
-      <li><b>Swipe down</b> and hold to brake</li>
-    </ul>
+    <div id="worlds" role="group" aria-label="Starting world"></div>
+    <p class="how"><b>Swipe</b> to steer · <b>Hold</b> for gas · <b>Swipe down</b> to brake</p>
     <button class="go">Drive</button>
   </section>
 
@@ -141,18 +206,31 @@
     <p id="final">0</p>
     <p id="record"></p>
     <p id="stats" class="sub"></p>
+    <p id="startedIn"></p>
     <div class="spacer"></div>
+    <div id="overNotices"></div>
     <button class="go">Drive again</button>
-    <button id="garage" class="plain">Change car</button>
+    <button id="toMenu" class="plain">Change car or world</button>
   </section>
 
   <section id="paused" class="layer screen">
     <h2>Paused</h2>
     <p class="sub">Tap to continue</p>
+    <button id="endRun" class="plain">End run</button>
   </section>
 
   <button id="mute">Sound on</button>
+  <button id="pause" aria-label="Pause"></button>
 </main>
-<script type="module" src="/src/game.js"></script>
+<div id="turn">Turn your phone upright to play</div>
+<div id="problem" role="alert">
+  <p id="problemText">The game did not load. Check your connection and try again.</p>
+  <button class="go" onclick="location.reload()">Reload</button>
+</div>
+<script>
+  // Older iOS versions ignore user-scalable=no and touch-action for pinching.
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+</script>
+<script type="module" src="/src/game.ts"></script>
 </body>
 </html>
