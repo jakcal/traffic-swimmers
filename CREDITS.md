@@ -15,7 +15,7 @@ Cut to a seamless loop, volume evened out.
 | File | Source | Author | Licence |
 | --- | --- | --- | --- |
 | `music-coast.m4a` | [Long Road](https://opengameart.org/content/long-road) | oglsdl | CC0 |
-| `music-city.m4a` | [Synthwave House Loop](https://opengameart.org/content/synthwave-house-loop) | Fupi | CC0 |
+| `music-city.m4a` | [Space City](https://opengameart.org/content/space-city) | MintoDog | CC0 |
 | `music-desert.m4a` | [Warp Drive](https://opengameart.org/content/warp-drive) | vitalezzz | CC0 |
 | `music-mountain.m4a` | [Drum and bass](https://opengameart.org/content/drum-and-bass) | bertsz | CC0 |
 | `music-snow.m4a` | [Elevate](https://opengameart.org/content/elevate-instrument-tracks) | Fupi | CC0 |
@@ -37,13 +37,13 @@ Cut to a seamless loop, volume evened out.
 | `horn2` | [Recent car horn #7](https://bigsoundbank.com/recent-car-horn-7-s0969.html) | Joseph Sardin | CC0 |
 | `squeal0` to `squeal2` | [Tire squeal](https://bigsoundbank.com/tire-squeal-s0500.html) | Joseph Sardin | CC0 |
 | `crash` (tyres) | [Screeching tires #3](https://bigsoundbank.com/screeching-tires-3-s2370.html) | Joseph Sardin | CC0 |
-| `crash` (slam) | [Metal barrier: closure #1](https://bigsoundbank.com/grinding-metal-barrier-closure-1-s2358.html) | Joseph Sardin | CC0 |
-| `crash` (glass) | [Glass burst](https://bigsoundbank.com/glass-burst-s0148.html) | Joseph Sardin | CC0 |
-| `crash` (metal, debris) | [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | CC0 |
+| `crash`, `wreck` (slam), `scrape` (reshaped into a grind) | [Metal barrier: closure #1](https://bigsoundbank.com/grinding-metal-barrier-closure-1-s2358.html) | Joseph Sardin | CC0 |
+| `crash`, `wreck` (glass) | [Glass burst](https://bigsoundbank.com/glass-burst-s0148.html) | Joseph Sardin | CC0 |
+| `crash`, `wreck`, `ram` (metal, debris) | [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | CC0 |
 
 ### Generated for this game
 
 No recordings used, synthesised by `scripts/render-audio.mjs`:
 
 - all engines, `engine-*.m4a`. They imitate the engine type, they are not recordings of the real cars
-- in `sfx.m4a`: `pop0` to `pop3`, `chime`, `levelUp`, `wind`, `road` and the low thump inside `crash`
+- in `sfx.m4a`: `pop0` to `pop3`, `chime`, `levelUp`, `wind`, `road`, `siren`, `yelp`, `radio1` to `radio3`, `warning`, `escaped`, `busted`, `tension` and the low thumps inside `crash` and `ram`

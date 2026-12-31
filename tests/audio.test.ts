@@ -6,13 +6,17 @@ import clips from '../src/audio/clips.json';
 import type { Bank } from '../src/audio/bank';
 import { createEngine, VOICES } from '../src/audio/engine';
 import { createGearbox, cruisingGear, GEAR_TOPS, loopWeights, type Shift } from '../src/audio/gearbox';
-import { createMusic, musicMix } from '../src/audio/music';
+import { createMusic, musicMix, tensionRate } from '../src/audio/music';
+import { createSirens, ramLanded, sirenMix } from '../src/audio/sirens';
 import { panOf, planPass } from '../src/audio/traffic';
 import type { AudioFrame } from '../src/audio/types';
 import { CARS } from '../src/cars/cars';
+import type { Chaser, PoliceState } from '../src/police/types';
 import { WORLDS } from '../src/world/rules';
 
 const DT = 1 / 60;
+const calm: PoliceState = { stars: 0, heat: 0, bust: 0, chasers: [], roadblock: null, wrecks: 0, escapes: 0 };
+const chaser = (extra: Partial<Chaser> = {}): Chaser => ({ id: 1, x: 0, z: 8, lane: 1, state: 'chase', side: 0, ...extra });
 
 function drive(from: number, to: number, accel: number, gas: boolean, seconds: number) {
   const box = createGearbox(from);
@@ -94,6 +98,31 @@ describe('mix', () => {
     expect(musicMix('menu', 0).volume).toBeLessThan(musicMix('play', 0).volume);
   });
 
+  test('a siren is louder when near and higher when it comes closer', () => {
+    expect(sirenMix(0, 6, 0).volume).toBeGreaterThan(3 * sirenMix(0, 35, 0).volume);
+    expect(sirenMix(0, 80, 0).volume).toBe(0);
+    expect(sirenMix(0, 6, 10).rate).toBeGreaterThan(1);
+    expect(sirenMix(0, 6, -10).rate).toBeLessThan(1);
+    expect(sirenMix(0, 6, 500).rate).toBeLessThan(1.2);
+  });
+
+  test('only a ram that ends in contact counts as a hit', () => {
+    expect(ramLanded('ram', chaser({ x: 1.9, z: 2 }), 0)).toBe(true);
+    expect(ramLanded('ram', chaser({ x: 1.9, z: 2, state: 'ram' }), 0)).toBe(false);
+    expect(ramLanded('ram', chaser({ x: 3.1, z: 2 }), 0)).toBe(false);
+    expect(ramLanded('ram', chaser({ x: 1.9, z: 2, state: 'wrecked' }), 0)).toBe(false);
+    expect(ramLanded('aim', chaser({ x: 1.9, z: 2 }), 0)).toBe(false);
+  });
+
+  test('being wanted lifts the music, and its beat fits every world', () => {
+    expect(musicMix('play', 0, 3).volume).toBeGreaterThan(musicMix('play', 0, 0).volume);
+    expect(musicMix('play', 8, 1)).toEqual(musicMix('play', 8, 0));
+    for (const { id } of WORLDS) {
+      const bars = (clips.music[id][1]! * tensionRate(id)) / clips.sfx.tension[1]!;
+      expect(bars, id).toBeCloseTo(clips.bars[id], 6);
+    }
+  });
+
   test('the near miss note climbs with the combo', () => {
     for (let c = 1; c < 11; c++) expect(comboPitch(c + 1)).toBeGreaterThan(comboPitch(c));
     expect(comboPitch(99)).toBe(comboPitch(11));
@@ -131,6 +160,9 @@ describe('createAudio', () => {
     cancelScheduledValues() {}
   }
   class Node extends EventTarget {
+    buffer: { name: string } | null = null;
+    live = false;
+    stopAt = Infinity;
     gain = new Param();
     pan = new Param();
     frequency = new Param();
@@ -143,8 +175,12 @@ describe('createAudio', () => {
     release = new Param();
     connect(next: unknown) { return next; }
     disconnect() {}
-    start() { started++; }
-    stop() {}
+    start() {
+      started++;
+      this.live = true;
+      sources.push(this);
+    }
+    stop(at: number) { this.stopAt = at; }
   }
   class FakeContext {
     state = 'suspended';
@@ -156,28 +192,31 @@ describe('createAudio', () => {
     createBiquadFilter() { return new Node(); }
     createBufferSource() { return new Node(); }
     createDynamicsCompressor() { return new Node(); }
-    decodeAudioData() { return Promise.resolve({ duration: 60 }); }
+    decodeAudioData(data: ArrayBuffer) { return Promise.resolve({ duration: 60, name: new TextDecoder().decode(data) }); }
     resume() { this.state = 'running'; return Promise.resolve(); }
     suspend() { this.state = 'suspended'; return Promise.resolve(); }
   }
   let contexts: FakeContext[] = [];
   let started = 0;
-  const page = Object.assign(new EventTarget(), { hidden: false });
+  let sources: Node[] = [];
+  const newPage = () => Object.assign(new EventTarget(), { hidden: false });
+  let page = newPage();
   const frame = (mode: AudioFrame['mode'], extra: Partial<AudioFrame> = {}): AudioFrame => ({
     mode, carId: 'huracan', speed: 60, gas: true, brake: false, combo: 2, playerX: 0,
-    traffic: [{ id: 1, type: 'truck', x: 3, z: -12 }], ...extra,
+    traffic: [{ id: 1, type: 'truck', x: 3, z: -12 }], police: calm, ...extra,
   });
 
   beforeEach(() => {
     contexts = [];
     started = 0;
-    page.hidden = false;
+    sources = [];
+    page = newPage();
     const store = new Map<string, string>();
     vi.useFakeTimers();
     vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
     vi.stubGlobal('document', page);
     vi.stubGlobal('AudioContext', FakeContext);
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(new ArrayBuffer(8)))));
+    vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(new Response(url.match(/([\w-]+)\.m4a/)![1]!))));
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -259,6 +298,119 @@ describe('createAudio', () => {
     expect(held.has('music-coast')).toBe(false);
   });
 
+  describe('music of the city', () => {
+    /** Runs the game for a while, and the audio clock with it when it is on. */
+    async function run(audio: ReturnType<typeof createAudio>, seconds: number, mode: AudioFrame['mode'] = 'play') {
+      for (let t = 0; t < seconds; t += 0.05) {
+        audio.update(frame(mode), 0.05);
+        await vi.advanceTimersByTimeAsync(50);
+        const ctx = contexts[0];
+        if (ctx?.state !== 'running') continue;
+        ctx.currentTime += 0.05;
+        for (const s of sources) if (s.live && s.stopAt <= ctx.currentTime) {
+          s.live = false;
+          s.dispatchEvent(new Event('ended'));
+        }
+      }
+    }
+    const heard = () => sources.filter((s) => s.live && s.stopAt === Infinity && s.buffer!.name.startsWith('music-')).map((s) => s.buffer!.name);
+
+    test('plays when a run starts there', async () => {
+      const audio = createAudio();
+      audio.setWorld('city');
+      audio.unlock();
+      await run(audio, 1);
+      expect(heard()).toEqual(['music-city']);
+    });
+
+    test('takes over from the coast, and stays after pause and mute', async () => {
+      const audio = createAudio();
+      audio.setWorld('coast');
+      audio.unlock();
+      await run(audio, 1);
+      audio.setWorld('city');
+      await run(audio, 1);
+      await run(audio, 1, 'paused');
+      expect(contexts[0]!.state).toBe('suspended');
+      audio.unlock();
+      await run(audio, 6);
+      expect(heard()).toEqual(['music-city']);
+      expect(sources.filter((s) => s.live && s.buffer!.name === 'music-coast')).toHaveLength(0);
+
+      audio.toggleMute();
+      await run(audio, 1);
+      audio.toggleMute();
+      await run(audio, 1);
+      expect(heard()).toEqual(['music-city']);
+    });
+
+    test('plays when the sound was off on the way in', async () => {
+      const audio = createAudio();
+      audio.toggleMute();
+      audio.setWorld('coast');
+      audio.unlock();
+      await run(audio, 1);
+      audio.setWorld('city');
+      await run(audio, 1);
+      audio.toggleMute();
+      await run(audio, 1);
+      expect(heard()).toEqual(['music-city']);
+    });
+
+    test.each([0, 0.05, 0.5, 2, 5])('plays after worlds that change every %s s', async (gap) => {
+      const audio = createAudio();
+      audio.setWorld('coast');
+      audio.unlock();
+      await run(audio, 1);
+      for (const id of ['city', 'coast', 'city', 'desert', 'city'] as const) {
+        audio.setWorld(id);
+        await run(audio, gap);
+      }
+      await run(audio, 10);
+      expect(heard()).toEqual(['music-city']);
+    });
+
+    test('plays once the connection is back', async () => {
+      const online = vi.mocked(fetch).getMockImplementation()!;
+      const audio = createAudio();
+      audio.setWorld('coast');
+      audio.unlock();
+      await run(audio, 1);
+      vi.mocked(fetch).mockImplementation(() => Promise.reject(new Error('offline')));
+      audio.setWorld('city');
+      await run(audio, 3);
+      expect(heard()).toEqual(['music-coast']);
+      vi.mocked(fetch).mockImplementation(online);
+      await run(audio, 10);
+      expect(heard()).toEqual(['music-city']);
+    });
+  });
+
+  test('every chaser has its own siren, which stops with it', () => {
+    const ctx = new FakeContext();
+    const out = new Node() as unknown as AudioNode;
+    const bank: Bank = { get: () => ({ duration: 60 }) as AudioBuffer, release() {} };
+    const onRam = vi.fn();
+    const sirens = createSirens(ctx as unknown as AudioContext, bank, out, onRam);
+    const step = (...chasers: Chaser[]) => sirens.update(frame('play', { police: { ...calm, stars: 2, chasers } }), DT);
+    const live = () => sources.filter((s) => s.stopAt === Infinity);
+
+    step(chaser(), chaser({ id: 2, z: 20 }));
+    step(chaser(), chaser({ id: 2, z: 20 }));
+    expect(live()).toHaveLength(4); // wail and yelp for each
+    expect(live()[0]!.playbackRate.value).not.toBeCloseTo(live()[2]!.playbackRate.value, 2);
+
+    step(chaser({ state: 'ram', x: 2.4, z: 2 }));
+    expect(live()).toHaveLength(2);
+    expect(onRam).not.toHaveBeenCalled();
+    step(chaser({ x: 1.9, z: 2 }));
+    step(chaser({ x: 1.9, z: 2 }));
+    expect(onRam).toHaveBeenCalledTimes(1);
+
+    sirens.silence();
+    expect(live()).toHaveLength(0);
+  });
+
   test('recovers when the phone interrupts the sound', async () => {
     const audio = createAudio();
     audio.unlock();
@@ -279,6 +431,12 @@ describe('createAudio', () => {
       audio.steer();
       audio.nearMiss(3, 1);
       audio.level(2);
+      audio.wanted(1);
+      audio.roadblock(-1);
+      audio.wreck(3, 5);
+      audio.escaped();
+      audio.busted();
+      audio.scrape(1);
       await vi.advanceTimersByTimeAsync(16);
     }
     audio.crash();

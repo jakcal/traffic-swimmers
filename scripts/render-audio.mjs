@@ -1,22 +1,21 @@
 // Renders src/audio/files/*.m4a and src/audio/clips.json.
 //   node scripts/render-audio.mjs [folder for downloaded sources]
-// Engines, wind, road, pops and chimes are synthesised here. Music and the other effects are cut
+// Engines, sirens, wind, road, pops and signals are synthesised here. Music and the other effects are cut
 // from the CC0 recordings listed in SOURCES (see CREDITS.md). Needs ffmpeg, curl and unzip.
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const SR = 44100;
 const TAU = 2 * Math.PI;
 const root = join(import.meta.dirname, '..');
-const outDir = join(root, 'src/audio/files');
 const sourceDir = process.argv[2] ?? join(tmpdir(), 'traffic-swimmers-sources');
 
 const OGA = 'https://opengameart.org/sites/default/files/';
 const BSB = 'https://bigsoundbank.com/UPLOAD/mp3/';
 const SOURCES = {
-  'long_road.ogg': OGA, 'synthwavehouse_0.ogg': OGA, 'warp_drive_0.mp3': OGA, 'ld47.mp3': OGA, 'elevate_0.ogg': OGA,
+  'long_road.ogg': OGA, 'space_city_bpm115_0.ogg': OGA, 'warp_drive_0.mp3': OGA, 'ld47.mp3': OGA, 'elevate_0.ogg': OGA,
   'sfx_breaking_and_falling.zip': OGA,
   '0389.mp3': BSB, '0388.mp3': BSB, '1256.mp3': BSB, '1258.mp3': BSB, '1442.mp3': BSB, '0500.mp3': BSB,
   '2370.mp3': BSB, '0258.mp3': BSB, '0850.mp3': BSB, '0969.mp3': BSB, '2721.mp3': BSB, '2358.mp3': BSB, '0148.mp3': BSB,
@@ -278,6 +277,128 @@ function fanfare() {
   return fade(level(echo(x, 0.15, 0.3).map((v, i) => v + sub[i]), -17), 0.001, 0.4);
 }
 
+// ---------- police ----------
+const smooth = (t) => t * t * (3 - 2 * t);
+
+/** Electronic siren sweeping between two pitches. A whole number of waves per loop keeps the loop seamless. */
+function siren(seconds, sweeps, low, high) {
+  const length = Math.round(seconds * SR);
+  const hz = (i) => {
+    const t = ((i / length) * sweeps) % 1;
+    return low * (high / low) ** (t < 0.45 ? smooth(t / 0.45) : smooth((1 - t) / 0.55));
+  };
+  let waves = 0;
+  for (let i = 0; i < length; i++) waves += hz(i) / SR;
+  const fit = Math.round(waves) / waves;
+  const phase = new Float64Array(length);
+  for (let i = 1; i < length; i++) phase[i] = phase[i - 1] + (hz(i - 1) * fit) / SR;
+  const horn = [biquad('high', 420), biquad('peak', 1150, 1, 5), biquad('low', 2600)];
+  return periodic(length, (i) => horn.reduce((y, f) => f(y), Math.tanh(2.2 * Math.sin(TAU * phase[i]))), 0.1);
+}
+
+/** Radio call without words: the channel opens, short tones, the channel closes. */
+function radio(tones) {
+  const random = rng(40 + tones.length);
+  const x = new Float32Array((0.16 + tones.length * 0.1 + 0.14) * SR);
+  const end = 0.06 + tones.length * 0.1;
+  for (let i = 0; i < x.length; i++) {
+    const t = i / SR;
+    const hiss = t < 0.045 ? 0.8 : t < end ? 0.06 : t < end + 0.11 ? 0.7 * Math.exp(-(t - end) * 14) : 0;
+    x[i] = hiss * (random() * 2 - 1);
+    const k = Math.floor((t - 0.06) / 0.1);
+    const at = (t - 0.06) % 0.1;
+    if (tones[k] && at < 0.075) x[i] += 0.5 * Math.min(1, at / 0.004, (0.075 - at) / 0.004) * (Math.sin(TAU * tones[k] * t) + 0.5 * Math.sin(TAU * tones[k] * 1.336 * t));
+  }
+  const y = filter(x, biquad('high', 600), biquad('low', 3200)).map((v) => Math.tanh(v * 2));
+  return fade(level(y, -18), 0.001, 0.02);
+}
+
+function warning() {
+  const x = new Float32Array(1.1 * SR);
+  for (const at of [0, 0.36]) {
+    tone(x, at, 987.77, 0.22, 0.5, 2);
+    tone(x, at + 0.13, 739.99, 0.3, 0.5, 2);
+  }
+  return fade(level(echo(x, 0.09, 0.2), -17), 0.001, 0.15);
+}
+
+function escapedCue() {
+  const x = new Float32Array(1.5 * SR);
+  [440, 554.37, 659.25, 880, 1108.73].forEach((hz, i) => tone(x, i * 0.085, hz, 0.7, 0.4, 1.2));
+  tone(x, 0.43, 1318.51, 0.9, 0.3, 0.8);
+  return fade(level(echo(x, 0.13, 0.32), -17), 0.001, 0.35);
+}
+
+function bustedCue() {
+  const x = new Float32Array(2.2 * SR);
+  [[0, 587.33], [0.22, 554.37], [0.44, 440]].forEach(([at, hz]) => {
+    tone(x, at, hz, 0.8, 0.45, 2.2);
+    tone(x, at, hz / 2, 0.8, 0.4, 2.2);
+  });
+  [146.83, 293.66, 349.23, 440].forEach((hz) => tone(x, 0.72, hz, 1.4, 0.3, 1.8));
+  // The siren winds down.
+  let phase = 0;
+  for (let i = 0; i < 1.5 * SR; i++) {
+    const t = i / SR;
+    phase += (320 + 700 * Math.exp(-t * 1.6)) / SR;
+    x[i] += 0.12 * Math.tanh(2 * Math.sin(TAU * phase)) * (1 - t / 1.5);
+  }
+  return fade(level(echo(x, 0.12, 0.22), -16), 0.001, 0.4);
+}
+
+function ramHit() {
+  const thump = Float32Array.from({ length: 0.3 * SR }, (_, i) => {
+    const t = i / SR;
+    return Math.sin(TAU * (60 * t + 8 * (1 - Math.exp(-t * 22)))) * Math.exp(-t * 14);
+  });
+  const x = mix(0.7, [[thump, 0, -18], [zipped('bfh1_metal_hit_05.ogg'), 0, -14], [zipped('bfh1_metal_hit_03.ogg'), 0.04, -20]]);
+  return fade(level(x, -15), 0.001, 0.25);
+}
+
+function wreckHit() {
+  const x = mix(1.8, [
+    [recording('2358.mp3', 1.88, 1), 0, -15],
+    [zipped('bfh1_metal_hit_03.ogg'), 0, -15],
+    [recording('0148.mp3', 0, 1.4), 0.05, -16],
+    [zipped('bfh1_breaking_02.ogg'), 0.12, -17],
+    [zipped('bfh1_metal_falling_03.ogg'), 0.35, -20],
+  ]);
+  return fade(level(x, -15), 0.001, 0.6);
+}
+
+/** Steel dragged along steel: the barrier recording rubbed at an uneven pace. */
+function grind() {
+  const random = rng(77);
+  const barrier = recording('2358.mp3', 1.9, 1);
+  const n = Math.round(0.5 * SR);
+  const x = new Float32Array(n);
+  for (let at = 0; at < n; at += Math.round((0.006 + random() * 0.008) * SR)) {
+    const from = Math.floor((0.02 + random() * 0.5) * SR);
+    const long = Math.round(0.05 * SR);
+    const size = (0.5 + random()) / Math.max(0.01, Math.sqrt(barrier.slice(from, from + long).reduce((e, v) => e + v * v, 0) / long));
+    for (let i = 0; i < long && at + i < n; i++) x[at + i] += size * barrier[from + i] * Math.sin((Math.PI * i) / long) ** 2;
+  }
+  const y = filter(x, biquad('high', 500), biquad('peak', 2300, 2, 6), biquad('low', 6500));
+  return fade(level(y.map((v, i) => v * Math.exp((-3 * i) / n)), -17), 0.004, 0.15);
+}
+
+/** One bar at 120 bpm that runs in step with the music while wanted: racing ticks and a heartbeat, no pitch. */
+function tension() {
+  const random = rng(55);
+  const length = 2 * SR;
+  const x = new Float32Array(length);
+  const hit = (at, decay, size, wave) => {
+    for (let i = 0; i < decay * 7 * SR; i++) x[mod(Math.round(at * SR) + i, length)] += size * wave(i / SR) * Math.min(1, i / 60) * Math.exp(-i / SR / decay);
+  };
+  const hat = biquad('high', 2500);
+  for (let k = 0; k < 16; k++) hit(k / 8, 0.016, [0.75, 0.4, 0.55, 0.4][k % 4], () => hat(random() * 2 - 1));
+  const skin = biquad('band', 700, 0.8);
+  for (let beat = 0; beat < 4; beat++) for (const [late, size] of [[0, 1], [0.25, 0.65]]) {
+    hit(beat / 2 + late, 0.06, size, (t) => 0.7 * Math.sin(TAU * (70 * t + 2.5 * (1 - Math.exp(-t * 40)))) + 1.2 * skin(random() * 2 - 1));
+  }
+  return level(x, -19);
+}
+
 // ---------- recordings ----------
 function download() {
   mkdirSync(sourceDir, { recursive: true });
@@ -355,7 +476,7 @@ function recordedLoop(name, from, seconds) {
 // Loops are bar-exact. Start points were found by comparing the bars before and after the seam.
 const MUSIC = {
   coast: { file: 'long_road.ogg', bpm: 140, bars: 32, from: 121.52 },
-  city: { file: 'synthwavehouse_0.ogg', bpm: 114, bars: 24, from: 0 },
+  city: { file: 'space_city_bpm115_0.ogg', bpm: 115, bars: 24, from: 4 * 240 / 115 },
   desert: { file: 'warp_drive_0.mp3', bpm: 110, bars: 24, from: 144.89 },
   mountain: { file: 'ld47.mp3', bpm: 160, bars: 32, from: 4.53 },
   snow: { file: 'elevate_0.ogg', bpm: 174, bars: 40, from: 70.66 },
@@ -408,6 +529,8 @@ function musicLoop({ file, bpm, bars, from }) {
 
 // ---------- output ----------
 const work = mkdtempSync(join(tmpdir(), 'render-audio-'));
+const built = join(work, 'files');
+mkdirSync(built);
 const encoders = execFileSync('ffmpeg', ['-hide_banner', '-encoders']).toString();
 const AAC = encoders.includes('aac_at') ? 'aac_at' : 'aac';
 
@@ -420,8 +543,8 @@ function encode(name, channels, bitrate) {
   const raw = join(work, 'raw.f32');
   writeFileSync(raw, Buffer.from(pcm.buffer));
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'f32le', '-ar', String(SR), '-ac', String(channels.length), '-i', raw,
-    '-map_metadata', '-1', '-fflags', '+bitexact', '-c:a', AAC, '-b:a', `${bitrate}k`, '-movflags', '+faststart', join(outDir, `${name}.m4a`)]);
-  console.log(`${name}.m4a ${(statSync(join(outDir, `${name}.m4a`)).size / 1024).toFixed(0)} KB, peak ${peakOf(pcm).toFixed(2)}`);
+    '-map_metadata', '-1', '-fflags', '+bitexact', '-c:a', AAC, '-b:a', `${bitrate}k`, '-movflags', '+faststart', join(built, `${name}.m4a`)]);
+  console.log(`${name}.m4a ${(statSync(join(built, `${name}.m4a`)).size / 1024).toFixed(0)} KB, peak ${peakOf(pcm).toFixed(2)}`);
 }
 
 /**
@@ -465,10 +588,25 @@ function sheet(name, clips, bitrate) {
 const once = (x) => ({ data: [x], loop: false });
 const loop = (x) => ({ data: [x], loop: true });
 
-rmSync(outDir, { recursive: true, force: true });
-mkdirSync(outDir, { recursive: true });
+/** Loudness in LUFS, of everything or only of what a phone speaker plays. */
+function lufs(name, phone) {
+  const cut = phone ? 'highpass=f=400,highpass=f=400,' : '';
+  const { stderr } = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', join(built, `${name}.m4a`), '-af', `${cut}ebur128=framelog=quiet`, '-f', 'null', '-']);
+  return Number(stderr.toString().match(/I:\s+(-?[\d.]+) LUFS/)[1]);
+}
+
+/** Every world has to be about as loud as the others, also on a phone. */
+function checkMusic() {
+  for (const phone of [false, true]) {
+    const levels = Object.keys(MUSIC).map((id) => [id, lufs(`music-${id}`, phone)]);
+    const values = levels.map(([, v]) => v);
+    console.log(phone ? 'above 400 Hz:' : 'full range:', levels.map(([id, v]) => `${id} ${v}`).join(', '));
+    if (!(Math.max(...values) - Math.min(...values) <= 3)) throw new Error('The music differs by more than 3 LU');
+  }
+}
+
 download();
-const manifest = { engines: {}, music: {}, sfx: {} };
+const manifest = { engines: {}, music: {}, bars: {}, sfx: {} };
 
 for (const [id, e] of Object.entries(ENGINES)) {
   const clips = {};
@@ -511,6 +649,18 @@ manifest.sfx = sheet('sfx', {
   chime: once(chime()),
   levelUp: once(fanfare()),
   crash: once(crash()),
+  siren: loop(level(siren(4.4, 1, 480, 1150), -20)),
+  yelp: loop(level(siren(1.2, 4, 620, 1250), -20)),
+  radio1: once(radio([1180])),
+  radio2: once(radio([1180, 1480])),
+  radio3: once(radio([1180, 1480, 1180])),
+  warning: once(warning()),
+  escaped: once(escapedCue()),
+  busted: once(bustedCue()),
+  ram: once(ramHit()),
+  wreck: once(wreckHit()),
+  scrape: once(grind()),
+  tension: loop(tension()),
   truckIdle: loop(level(filter(recordedLoop('1442.mp3', 5, 3), biquad('low', 900)), -20)),
   wind: loop(level(noiseLoop(5, 4, [biquad('band', 620, 0.5), biquad('low', 2600)], 0.35), -20)),
   road: loop(level(noiseLoop(6, 3, [biquad('low', 240), biquad('peak', 95, 1, 6), biquad('high', 40)], 0.15), -22)),
@@ -518,7 +668,12 @@ manifest.sfx = sheet('sfx', {
 
 for (const [id, track] of Object.entries(MUSIC)) {
   manifest.music[id] = sheet(`music-${id}`, { track: { data: musicLoop(track), loop: true } }, 96).track;
+  manifest.bars[id] = track.bars;
 }
+checkMusic();
 
+const outDir = join(root, 'src/audio/files');
+rmSync(outDir, { recursive: true, force: true });
+cpSync(built, outDir, { recursive: true });
 writeFileSync(join(root, 'src/audio/clips.json'), JSON.stringify(manifest, null, 1).replace(/\[\s+([\d.]+),\s+([\d.]+)\s+\]/g, '[$1, $2]') + '\n');
 rmSync(work, { recursive: true, force: true });

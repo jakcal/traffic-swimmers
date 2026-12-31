@@ -4,12 +4,14 @@ import type { AudioFrame, GameAudio } from './types';
 import { createBank, loopSource, sfxClip, type Bank, type SfxName } from './bank';
 import { createEngine, type Engine } from './engine';
 import { createMusic, type Music } from './music';
+import { createSirens, type Sirens } from './sirens';
 import { createTraffic, panOf, type TrafficSound } from './traffic';
 
 const MASTER = 0.9;
 const FADE_OUT_MS = 90;
 const HORN_GAP = 2.5; // seconds
 const PENTATONIC = [0, 2, 4, 7, 9];
+const RADIO: readonly SfxName[] = ['radio1', 'radio2', 'radio3']; // one more tone per star
 
 /** Playback rate that climbs one note of the scale per combo step. */
 export function comboPitch(combo: number): number {
@@ -36,6 +38,7 @@ interface Desk {
   bank: Bank;
   engine: Engine;
   traffic: TrafficSound;
+  sirens: Sirens;
   music: Music;
   air: { wind: GainNode; road: GainNode; windSource: AudioBufferSourceNode } | null;
 }
@@ -72,6 +75,7 @@ export function createAudio(): GameAudio {
       ctx, master, effects, bank, music, air: null,
       engine: createEngine(ctx, bank, limiter, (volume, delay) => play(pickOne(['pop0', 'pop1', 'pop2', 'pop3']), { volume: volume * 0.55, delay, rate: 0.85 + Math.random() * 0.3 })),
       traffic: createTraffic(ctx, bank, effects),
+      sirens: createSirens(ctx, bank, effects, (pan) => play('ram', { volume: 0.8, pan: pan * 0.7 })),
     };
   }
 
@@ -168,9 +172,14 @@ export function createAudio(): GameAudio {
       sync();
       if (!desk || !running) return;
       desk.engine.update(frame, dt);
-      desk.music.update(frame.mode, frame.combo);
-      if (frame.mode === 'play') desk.traffic.update(frame);
-      else desk.traffic.silence();
+      desk.music.update(frame.mode, frame.combo, frame.mode === 'play' ? frame.police.stars : 0);
+      if (frame.mode === 'play') {
+        desk.traffic.update(frame);
+        desk.sirens.update(frame, dt);
+      } else {
+        desk.traffic.silence();
+        desk.sirens.silence();
+      }
       updateAir(desk, frame.mode === 'play' ? frame.speed : 0);
     },
     setWorld(id) {
@@ -190,6 +199,26 @@ export function createAudio(): GameAudio {
     },
     crash() {
       play('crash', { volume: 1.1 });
+    },
+    wanted(stars) {
+      play(RADIO[Math.min(Math.max(stars, 1), 3) - 1]!, { volume: 0.9, pan: -0.2 });
+    },
+    roadblock(side) {
+      play('warning', { volume: 0.8, pan: side * 0.6 });
+    },
+    wreck(x, z) {
+      play('wreck', { volume: 1 / (1 + Math.hypot(x, z) / 30), pan: panOf(x) });
+      play('chime', { volume: 0.4, rate: comboPitch(6), delay: 0.25 });
+      play('chime', { volume: 0.4, rate: comboPitch(9), delay: 0.38 });
+    },
+    escaped() {
+      play('escaped', { volume: 0.55, delay: 0.1 });
+    },
+    busted() {
+      play('busted', { volume: 0.75 });
+    },
+    scrape(side) {
+      play('scrape', { volume: 0.7, rate: 0.92 + Math.random() * 0.16, pan: side * 0.75 });
     },
     get muted() { return muted; },
     toggleMute() {
