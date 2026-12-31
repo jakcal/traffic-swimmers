@@ -1,6 +1,6 @@
 import { createSim, laneX, LANES, TYPES } from '../src/sim';
 import { CARS } from '../src/cars/cars';
-import { fogAt, viewAhead, worldForLevel } from '../src/world/rules';
+import { fogAt, viewAhead, WANTED_BACK, worldForLevel } from '../src/world/rules';
 
 export function rng(seed) {
   return () => {
@@ -31,6 +31,50 @@ export function drive(seed, gas, seconds, car = CARS[1], level = 1) {
   return s;
 }
 
+/**
+ * A player in a police chase, with human reactions.
+ * style 'fight': always cuts out late. 'hide': late until wanted, then stays clear of trouble.
+ * watch(sim, events) runs after every step.
+ * @returns {{ s: import('../src/sim').SimState, events: any[] }}
+ */
+export function chase(seed, { car = CARS[1], level = 4, seconds = 180, style = 'fight', gas = false, watch = (_sim, _events) => {} } = {}) {
+  const events = [];
+  const sim = createSim({
+    random: rng(seed),
+    onEvent: (name, data) => events.push({ name, data, time: sim.state.time }),
+  });
+  sim.setCar(car, { level });
+  const s = sim.state;
+  const human = rng(seed + 5000);
+  let wait = 0;
+  let lead = 0.3;
+  let aimed = null; // the chaser that aims, and whether this player will dodge it
+  while (!s.crashed && s.time < seconds) {
+    const aim = s.police.chasers.find((c) => c.state === 'aim');
+    if (!aim) aimed = null;
+    else aimed ??= { side: aim.side, lane: s.lane, at: s.time + 0.35 + human() * 0.4, dodge: human() < 0.6 };
+    if ((wait -= 1 / 60) <= 0) {
+      const late = style === 'fight' || !s.police.stars;
+      let { dir, far, view } = plan(s, late ? lead : 0);
+      if (!dir && aimed?.dodge && s.time > aimed.at && s.lane === aimed.lane) {
+        const to = s.lane - aimed.side;
+        if (to >= 0 && to < LANES && plan({ ...s, lane: to }, 0).far >= far) dir = -aimed.side;
+        aimed.dodge = false;
+      }
+      sim.input.brake = far < Math.min(view, 45);
+      sim.input.gas = gas && !sim.input.brake;
+      if (dir) {
+        sim.steer(dir);
+        lead = 0.12 + human() * 0.4;
+      }
+      wait = dir ? 0.22 : 0.05;
+    }
+    sim.step(1 / 60);
+    watch(sim, events);
+  }
+  return { s, events };
+}
+
 const CELL = 2;
 export const VIEW = 75; // cells
 const ROW = VIEW + 1;
@@ -40,10 +84,11 @@ const far = new Uint8Array(LANES * ROW);
 const cost = new Uint8Array(LANES * ROW);
 const turn = new Int8Array(LANES * ROW);
 
-function plan(s) {
+// With `lead` the driver changes lane as late as it dares: that many seconds before it has to.
+function plan(s, lead = 0) {
   const world = worldForLevel(s.level);
   // Fog and storms hide what is further away.
-  const view = Math.min(VIEW, Math.floor(viewAhead(fogAt(world, s.storm)) / CELL));
+  const view = Math.min(VIEW, Math.floor((viewAhead(fogAt(world, s.storm)) - (s.police.stars ? WANTED_BACK : 0)) / CELL));
   for (const lane of nextBlock) lane.fill(0);
   for (const c of s.cars) {
     const reach = (TYPES[c.type].l + s.car.l) / 2 + 0.5;
@@ -55,6 +100,13 @@ function plan(s) {
       if (Math.abs(c.x - laneX(l)) > 2 && target !== l) continue;
       nextBlock[l].fill(1, from, to + 1);
     }
+  }
+  const block = s.police.roadblock;
+  if (block) {
+    const reach = (4.7 + s.car.l) / 2 + 0.5;
+    const from = Math.max(0, Math.floor((-block.z - reach) / CELL));
+    const to = Math.min(view, Math.floor((-block.z + reach) / CELL));
+    for (let l = 0; l < LANES; l++) if (l !== block.openLane && from <= to) nextBlock[l].fill(1, from, to + 1);
   }
   for (const lane of nextBlock) {
     lane[view + 1] = view + 1;
@@ -91,6 +143,11 @@ function plan(s) {
     }
   }
   const at = s.lane * ROW;
+  if (lead) {
+    // Same route, but wait while the lane stays usable and turning later still gets as far.
+    const later = Math.min(view, Math.max(1, Math.ceil(((s.speed - 20) * lead) / CELL)));
+    if (clear(s.lane, 0, later) && far[at + later] >= far[at]) return { dir: 0, far: far[at], view };
+  }
   return { dir: turn[at], far: far[at], view };
 }
 

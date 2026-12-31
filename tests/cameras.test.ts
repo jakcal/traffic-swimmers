@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { expect, test } from 'vitest';
-import { frameMenu, placeMenu } from '../src/cameras';
+import { createChase, frameMenu, placeMenu } from '../src/cameras';
 import { CARS } from '../src/cars/cars';
 import { makeCar } from '../src/cars/models';
 import { laneX } from '../src/sim';
@@ -45,4 +45,19 @@ test.each([
       expect(right - left).toBeGreaterThan(width * 0.25); // and not tiny
     }
   }
+});
+
+test.each([20, 45, 90])('while wanted, more of the road behind the car is in the picture at %i m/s', (speed) => {
+  const camera = new THREE.PerspectiveCamera(64, 360 / 640, 1, 500);
+  const chase = createChase(camera);
+  const behind = (wanted: boolean) => {
+    for (let i = 0; i < 300; i++) chase.update(1 / 60, speed, laneX(1), wanted);
+    camera.updateMatrixWorld();
+    let z = 0;
+    while (new THREE.Vector3(laneX(1), 0, z).project(camera).y > -1) z += 0.1;
+    return z;
+  };
+  const before = behind(false);
+  expect(behind(true)).toBeGreaterThan(before + 1.5);
+  expect(behind(false)).toBeCloseTo(before, 0);
 });

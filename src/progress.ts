@@ -16,6 +16,9 @@ export interface Progress {
   best(id: WorldId): number;
   /** Returns true if this is a new best. */
   addScore(id: WorldId, score: number): boolean;
+  /** Police chases escaped from, over all runs. */
+  readonly escapes: number;
+  addEscape(): void;
 }
 
 const count = (value: unknown): number => {
@@ -42,7 +45,9 @@ export function createProgress(): Progress {
   const best = Object.fromEntries(WORLDS.map(({ id }) => [id, count(bests[id])])) as Record<WorldId, number>;
   best.coast = Math.max(best.coast, count(load(OLD_BEST)));
 
-  const store = () => save(KEY, JSON.stringify({ level, start: start.id, best }));
+  let escapes = count(stored.escapes);
+
+  const store = () => save(KEY, JSON.stringify({ level, start: start.id, best, escapes }));
 
   return {
     isOpen,
@@ -66,6 +71,11 @@ export function createProgress(): Progress {
       best[id] = score;
       store();
       return true;
+    },
+    get escapes() { return escapes; },
+    addEscape() {
+      escapes++;
+      store();
     },
   };
 }

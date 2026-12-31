@@ -1,5 +1,6 @@
 // Where the camera stands: behind the car while driving, circling it in the menu.
 import type * as THREE from 'three';
+import { CAMERA_BACK, WANTED_BACK } from './world/rules';
 
 export const MENU_FOV = 64;
 const SWING = 0.6; // radians to either side
@@ -42,22 +43,28 @@ export function createChase(camera: THREE.PerspectiveCamera) {
   let x = 0;
   let fov = MENU_FOV;
   let shake = 0;
+  let back = 0; // 1 while wanted: shows more of the road behind the car
 
   return {
     shake(amount: number) {
       shake = Math.max(shake, amount);
     },
-    update(dt: number, speed: number, carX: number) {
+    /** Calm again for a new run. */
+    reset() {
+      shake = back = 0;
+    },
+    update(dt: number, speed: number, carX: number, wanted = false) {
+      back += (Number(wanted) - back) * Math.min(1, dt * 1.5);
       x += (carX * 0.8 - x) * Math.min(1, dt * 7);
-      fov += (58 + speed * 0.22 - fov) * Math.min(1, dt * 3);
+      fov += (58 + speed * 0.22 + back * 3 - fov) * Math.min(1, dt * 3);
       if (Math.abs(camera.fov - fov) > 0.01) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
       }
       shake *= Math.exp(-dt * 4);
       const amount = shake * 0.9 + Math.max(0, speed - 60) * 0.0016;
-      camera.position.set(x + jitter(amount), 6.2 + jitter(amount), 11);
-      camera.lookAt(x * 0.9, 0.6, -11);
+      camera.position.set(x + jitter(amount), 6.2 + back * 1.2 + jitter(amount), CAMERA_BACK + back * WANTED_BACK);
+      camera.lookAt(x * 0.9, 0.6, -11 + back * 4);
     },
   };
 }

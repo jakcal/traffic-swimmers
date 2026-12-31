@@ -1,6 +1,6 @@
 // Desert Highway: red rock, cacti and telephone poles under a bright sky.
 import { rng, Shape } from '../shapes';
-import { along, CHUNK, CLEAR, clouds, EDGE, ridge, waves, wire } from './parts';
+import { along, CHUNK, CLEAR, clouds, EDGE, rail, ridge, waves, wire } from './parts';
 import type { Scenery } from './parts';
 
 const WAVE = (Math.PI * 2) / CHUNK;
@@ -40,8 +40,9 @@ export function buildDesert(): Scenery {
   for (const side of [-1, 1] as const) {
     ground.terrain(side, [EDGE, 12, 16, 24, 34, 48, 70, 110, 170, 300], CHUNK, 10, (o, z) => dune(o, z + side * 31),
       (o, z, y) => (o < 13 ? '#d9a26a' : y > 3.6 ? '#f0c68c' : Math.sin(z * WAVE * 3 + o) > 0.3 ? '#dba56c' : '#e6b57a'));
+    rail(solid, side, 8.1, '#d9c3a8', '#8f7460');
     along(12, (z) => {
-      solid.box('#f4ead8', 0.14, 0.8, 0.08, side * 8.2, 0, z - 3).box('#d9483b', 0.15, 0.16, 0.09, side * 8.2, 0.56, z - 3);
+      solid.box('#f4ead8', 0.14, 0.8, 0.08, side * 8.26, 0, z - 3).box('#d9483b', 0.15, 0.16, 0.09, side * 8.26, 0.56, z - 3);
     });
     along(24, (z, i) => {
       const x = side * (11 + ((i * 5) % 7) * 0.9), at = z - 7 - (side > 0 ? 9 : 0);

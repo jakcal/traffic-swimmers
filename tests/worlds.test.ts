@@ -4,7 +4,7 @@ import { CARS } from '../src/cars/cars';
 import { TUNE, TYPES } from '../src/sim';
 import type { SimState } from '../src/sim';
 import { LOOKS } from '../src/world/looks';
-import { fogAt, LEVEL_METRES, levelAt, LEVELS_PER_WORLD, stormAt, viewAhead, worldForLevel, WORLDS } from '../src/world/rules';
+import { fogAt, LEVEL_METRES, levelAt, LEVELS_PER_WORLD, stormAt, viewAhead, WANTED_BACK, worldForLevel, WORLDS } from '../src/world/rules';
 import type { WorldId } from '../src/world/rules';
 import { SCENERY } from '../src/world/scenery';
 import { CHUNK, CLEAR } from '../src/world/scenery/parts';
@@ -44,7 +44,7 @@ describe('rules', () => {
     const lengths = (TYPES.truck.l + Math.max(...CARS.map((c) => c.l))) / 2;
     const needed = closing * reaction + closing ** 2 / (2 * TUNE.brakeRate) + lengths;
     for (const world of WORLDS) {
-      for (const storm of [0, 0.5, 1]) expect(viewAhead(fogAt(world, storm))).toBeGreaterThan(needed);
+      for (const storm of [0, 0.5, 1]) expect(viewAhead(fogAt(world, storm)) - WANTED_BACK).toBeGreaterThan(needed);
     }
   });
 });

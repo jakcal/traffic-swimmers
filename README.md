@@ -6,6 +6,10 @@ It installs to the home screen and works offline after the first visit.
 Swipe to change lanes, hold to accelerate, swipe down and hold to brake.
 On a keyboard: arrow keys or WASD, space for gas, escape to pause.
 
+From level 3 on, near misses and gas bring the police. Cut close past traffic so that they run into it,
+or keep clear of trouble until they give up. Three stars bring a roadblock with one open lane. Crawling on the
+brakes or getting boxed in ends the run. Swiping into the rail costs speed and the combo.
+
 Every three levels lead into a new world. Once reached, a run can start there.
 
 ```
@@ -20,10 +24,11 @@ bun run preview
 
 - `src/game.ts`: modes, main loop and wiring
 - `src/menu.ts`, `src/hud.ts`, `src/notices.ts`, `src/input.ts`: screens and controls
-- `src/view.ts`, `src/traffic.ts`, `src/cameras.ts`, `src/quality.ts`: rendering
-- `src/progress.ts`: reached worlds and best scores, kept on the device
+- `src/view.ts`, `src/traffic.ts`, `src/cameras.ts`, `src/particles.ts`, `src/quality.ts`: rendering
+- `src/progress.ts`: reached worlds, best scores and escapes, kept on the device
 - `src/sim.ts`: game rules, no DOM or rendering
 - `src/cars`: car stats and models
+- `src/police`: rules and drawing of the police; `types.ts` is what rules, drawing and sound share
 - `src/world`: worlds, road and scenery
 - `src/audio`: sound
 - `src/pwa.ts`, `src/sw.ts`: install, updates and offline

@@ -44,12 +44,24 @@ test('one best score per starting world', () => {
   expect([again.best('coast'), again.best('city')]).toEqual([600, 200]);
 });
 
-test.each(['', '{', 'null', '7', '[]', '{"level":"x","start":"moon","best":5}', '{"level":-3,"best":{"city":"NaN","coast":-1}}', '{"level":null,"start":"snow","best":null}'])('bad data %j is ignored', (data) => {
+test('escapes add up over all runs', () => {
+  store.set('progress', '{"level":4,"best":{"coast":7}}'); // from before there was police
+  const p = createProgress();
+  expect(p.escapes).toBe(0);
+  p.addEscape();
+  p.addEscape();
+  p.addScore('city', 5);
+  const again = createProgress();
+  expect([again.escapes, again.best('coast'), again.best('city')]).toEqual([2, 7, 5]);
+});
+
+test.each(['', '{', 'null', '7', '[]', '{"level":"x","start":"moon","best":5,"escapes":"x"}', '{"level":-3,"best":{"city":"NaN","coast":-1}}', '{"level":null,"start":"snow","best":null}'])('bad data %j is ignored', (data) => {
   store.set('progress', data);
   store.set('best', 'oops');
   const p = createProgress();
   expect(open()).toEqual(['coast']);
   expect(p.start.id).toBe('coast');
+  expect(p.escapes).toBe(0);
   for (const { id } of WORLDS) expect(p.best(id)).toBe(0);
 });
 

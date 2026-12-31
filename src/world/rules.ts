@@ -6,6 +6,8 @@ export const LEVEL_METRES = 1000;
 export const LEVELS_PER_WORLD = 3;
 /** Metres from the gameplay camera to the player's car. */
 export const CAMERA_BACK = 11;
+/** And this much further back while wanted. */
+export const WANTED_BACK = 2.5;
 
 /** Fog, in metres from the camera: clear up to `near`, solid from `far`. */
 export interface FogRange {

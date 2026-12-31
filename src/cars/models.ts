@@ -2,10 +2,11 @@
 // Positions along the car are fractions: 0 = nose, 1 = tail. Nose faces -z.
 import * as THREE from 'three';
 import { block, merge, type BlockShape, type Part } from '../geo';
+import { POLICE } from '../police/rules';
 import type { CarId, TrafficId } from './cars';
 
 type Paint = THREE.ColorRepresentation;
-type Material = 'paint' | 'glass' | 'trim' | 'light';
+type Material = 'paint' | 'glass' | 'trim' | 'light' | 'red' | 'blue';
 type CarPart = Part & { mat: Material };
 type Point = [x: number, y: number, z: number];
 /** Value at a position along the car, sorted by position. */
@@ -337,9 +338,28 @@ function e46(paint: Paint, extra: Partial<BodySpec>) {
   return b;
 }
 
+// Letters of 3 x 5 dots, one digit per row from the top.
+const LETTERS = { P: '75744', O: '75557', L: '44447', I: '72227', C: '74447', E: '74647' };
+
+/** Text lying on a roof or bonnet. dir 1: read from behind the car, -1: from the front. */
+function flatText(word: (keyof typeof LETTERS)[], color: Paint, dir: 1 | -1, y: number, z: number, tilt = 0): CarPart[] {
+  const dot = 0.052, long = 0.09;
+  return word.flatMap((letter, n) => [...LETTERS[letter]].flatMap((row, r) =>
+    [0, 1, 2].filter((c) => Number(row) & (4 >> c)).map((c): CarPart => {
+      const g = new THREE.PlaneGeometry(dot, long).toNonIndexed();
+      g.rotateX(-Math.PI / 2);
+      const across = (n * 4 + c + 0.5 - (word.length * 4 - 1) / 2) * dot, down = (r - 2) * long;
+      g.translate(across, 0, down);
+      if (dir < 0) g.rotateY(Math.PI);
+      g.rotateX(tilt);
+      g.translate(0, y, z);
+      return { g, color, mat: 'trim' };
+    })));
+}
+
 // ---------- the cars ----------
 
-const SHAPES: Record<CarId | TrafficId, (paint: Paint) => Shape> = {
+const SHAPES: Record<CarId | TrafficId | 'police', (paint: Paint) => Shape> = {
   gti(paint) {
     const b = buildBody(paint, {
       l: 4.28, w: 1.79, nose: 0.8, hood: 0.96, deck: 1.0, tail: 0.98, roof: 1.46,
@@ -644,6 +664,36 @@ const SHAPES: Record<CarId | TrafficId, (paint: Paint) => Shape> = {
     const wheels: Wheel[] = [-3.2, 2.3, 3.4].flatMap((z) => both((x) => ({ x: x * 1.0, y: 0.48, z, side: x })));
     return { parts, wheels, r: 0.48, rim: { spokes: 6, rim: '#9a9ca3' } };
   },
+
+  // ---------- police ----------
+
+  police(paint) {
+    const WHITE = '#f1f2f4';
+    const b = buildBody(paint, {
+      ...POLICE.size, nose: 0.82, hood: 0.98, deck: 1.05, tail: 1.03, roof: 1.47,
+      cab: [0.28, 0.41, 0.69, 0.84], cp: 0.74, bPillar: 0.55, r: 0.35, noseW: 0.88, tailW: 0.92, square: 0.4,
+      roofColor: WHITE, flare: 0.045, lite: true,
+    });
+    const { N, T, z } = b;
+    const name = [...'POLICE'] as (keyof typeof LETTERS)[];
+    b.parts.push(
+      ...b.bodyPatch(WHITE, 0.33, 0.66, 3, 6, 0.006), // doors
+      ...b.bodyPatch(WHITE, 0.87, 0.97, 0, 2, 0.008), // boot lid
+      ...flatText(name, '#14161d', 1, 1.5, z(0.61)),
+      ...flatText(name, WHITE, -1, 0.95, z(0.15), 0.12),
+      ...both((x) => lampBox(x * 0.62, 0.68, N, 0.34, 0.12)).flat(),
+      intake(N, 0.8, 0.16, 0.66), intake(N, 1.2, 0.14, 0.42),
+      ...both((x) => box('trim', '#3a3c44', 0.07, 0.5, 0.09, x * 0.36, 0.6, N - 0.08)), // push bar
+      ...[0.5, 0.78].map((y) => box('trim', '#3a3c44', 0.95, 0.07, 0.07, 0, y, N - 0.1)),
+      ...both((x) => tailBox(x * 0.6, 0.86, T, 0.44, 0.13)),
+      box('trim', WHITE, 0.62, 0.12, 0.03, 0, 0.86, T + 0.004),
+      plate(T, 0.64), ...diffuser(T, 1.3),
+      box('trim', DARK, 1.32, 0.07, 0.34, 0, 1.52, z(0.485)),
+      box('red', '#ffffff', 0.58, 0.15, 0.3, -0.34, 1.62, z(0.485), { tw: 0.94, tl: 0.8 }),
+      box('blue', '#ffffff', 0.58, 0.15, 0.3, 0.34, 1.62, z(0.485), { tw: 0.94, tl: 0.8 }),
+    );
+    return { ...b, rim: { spokes: 5, rim: '#8b8f99' } };
+  },
 };
 
 // ---------- assembly ----------
@@ -701,6 +751,15 @@ function geometries(type: CarId | TrafficId, paint: string, detailed: boolean): 
   }
   cache.set(key, out);
   return out;
+}
+
+/** The police car in one piece per material, for instanced drawing. */
+export function policeCar() {
+  const shape = SHAPES.police('#171a22');
+  const wheel = liteWheelParts(shape.r, shape.rim);
+  const parts = [...shape.parts, ...shape.wheels.flatMap((w) => placeWheel(wheel, w))];
+  const only = (...mats: Material[]) => merge(parts.filter((p) => mats.includes(p.mat)));
+  return { body: only('paint', 'glass', 'trim'), lamps: only('light'), red: only('red'), blue: only('blue') };
 }
 
 export interface CarModel extends THREE.Group {

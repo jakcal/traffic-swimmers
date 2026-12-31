@@ -3,9 +3,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import type { AudioFrame, GameAudio } from '../src/audio/types';
-import type { Sim, SimOptions } from '../src/sim';
+import type { PoliceState } from '../src/police/types';
+import { laneX } from '../src/sim';
+import type { Sim, SimOptions, TrafficCar } from '../src/sim';
 
-const sound = vi.hoisted(() => ({ calls: [] as string[], modes: [] as string[], frames: 0 }));
+const sound = vi.hoisted(() => ({ calls: [] as string[], modes: [] as string[], frames: 0, police: null as PoliceState | null }));
 const pwa = vi.hoisted(() => ({
   awake: false,
   installOption: (_: 'prompt' | 'ios' | null) => {},
@@ -52,9 +54,11 @@ vi.mock('../src/audio', () => ({
     const log = (name: string) => () => { sound.calls.push(name); };
     return {
       unlock: log('unlock'), steer: log('steer'), nearMiss: log('nearMiss'), level: log('level'), crash: log('crash'),
+      wanted: log('wanted'), roadblock: log('roadblock'), wreck: log('wreck'), escaped: log('escaped'), busted: log('busted'), scrape: log('scrape'),
       setWorld: (id) => { sound.calls.push(`world ${id}`); },
       update(frame: AudioFrame) {
         sound.frames++;
+        sound.police = frame.police;
         if (sound.modes.at(-1) !== frame.mode) sound.modes.push(frame.mode);
       },
       muted: false,
@@ -126,6 +130,8 @@ const store = new Map<string, string>([['best', '10'], ['progress', '{"level":3}
 let nextFrame: (now: number) => void = () => {};
 let now = 0;
 
+const buzzes: (number | number[])[] = [];
+
 const byId = (id: string) => elements.get(id)!;
 const mode = () => byId('frame').dataset.mode;
 const key = (code: string, type = 'keydown') => windowEvents.dispatchEvent(Object.assign(new Event(type), { code }));
@@ -148,7 +154,7 @@ beforeAll(async () => {
   vi.stubGlobal('addEventListener', windowEvents.addEventListener.bind(windowEvents));
   vi.stubGlobal('matchMedia', () => Object.assign(turned, { matches: false }));
   vi.stubGlobal('devicePixelRatio', 3);
-  vi.stubGlobal('navigator', { onLine: true });
+  vi.stubGlobal('navigator', { onLine: true, vibrate: (pattern: number | number[]) => { buzzes.push(pattern); } });
   vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
   vi.stubGlobal('requestAnimationFrame', (cb: typeof nextFrame) => { nextFrame = cb; });
   vi.stubGlobal('ResizeObserver', class {
@@ -293,6 +299,142 @@ test('pause from the screen, then end the run and keep its score', () => {
   expect(mode()).toBe('menu');
   expect(best()).toBe(before + 10_000);
   expect(byId('menuBest').textContent).toBe(`Sunset Coast · Best ${(before + 10_000).toLocaleString('en')}`);
+});
+
+/** A run in the city, where the police is out, on an empty road. */
+function driveInCity(): Sim {
+  const sim = games[0]!;
+  if (mode() !== 'menu') byId('toMenu').click();
+  byId('worlds').children[1]!.click();
+  goButtons[0]!.click();
+  sim.state.cars = [];
+  sim.state.frontier = -1e6;
+  frames(1);
+  return sim;
+}
+function noPolice() {
+  expect(sound.police).toMatchObject({ stars: 0, heat: 0, bust: 0, chasers: [], roadblock: null, wrecks: 0, escapes: 0 });
+  for (const id of ['wanted', 'lanes', 'bustBox', 'aimLeft', 'aimRight', 'mark1', 'mark2']) expect(byId(id).hidden, id).toBe(true);
+}
+const popups = () => byId('popups').children.map((c) => c.textContent);
+const escapes = () => JSON.parse(store.get('progress')!).escapes;
+const car = (lane: number, z: number): TrafficCar => ({
+  id: 1e6 - z, type: 'sedan', paint: 0, lane, x: laneX(lane), z,
+  swerveAt: null, signal: 0, signalLeft: 0, passed: false,
+});
+
+test('a chase: wanted, a wreck, an escape, then a roadblock ends the run', () => {
+  const before = escapes();
+  const { state: s, steer } = driveInCity();
+  noPolice();
+  s.police.heat = 1.1;
+  frames(2);
+  expect(sound.calls).toContain('wanted');
+  expect(popups()).toEqual(['Wanted']);
+  expect(byId('wanted').hidden).toBe(false);
+
+  driveUntil(() => s.police.chasers.some((c) => c.z < 8));
+  expect(sound.police!.chasers).toHaveLength(1);
+  s.cars = [car(s.lane, -11)];
+  steer(1);
+  driveUntil(() => sound.calls.includes('wreck'));
+  expect(popups()).toContain('+1,000');
+  driveUntil(() => sound.calls.includes('escaped'));
+  expect(popups().at(-1)).toBe('Escaped');
+  expect(escapes()).toBe(before + 1);
+  expect(mode()).toBe('play');
+
+  for (let stars = 1; stars <= 3; stars++) { s.police.heat = 1.1; frames(1); }
+  driveUntil(() => {
+    s.police.bust = 0;
+    s.police.heat = 0.5;
+    s.frontier = Math.max(s.frontier, -180); // the rules only look for a place near the player
+    if (!s.police.roadblock) s.cars = [];
+    return s.police.roadblock !== null;
+  });
+  frames(1);
+  expect(sound.calls).toContain('roadblock');
+  expect(popups().at(-1)).toBe('Roadblock');
+  expect(byId('lanes').hidden).toBe(false);
+  s.cars = [];
+  s.frontier = -1e6;
+  s.police.roadblock!.openLane = s.lane ? 0 : 3;
+  driveUntil(() => { s.police.chasers = []; return mode() === 'crash'; });
+  expect(sound.calls.at(-1)).toBe('crash');
+  driveUntil(() => mode() === 'over');
+  expect(byId('overTitle').textContent).toBe('Crashed');
+  expect(byId('chases').textContent).toBe('1 police car wrecked · 1 escape');
+  expect(byId('chases').hidden).toBe(false);
+  expect(popups()).toEqual([]);
+
+  goButtons[1]!.click();
+  expect(popups()).toEqual(['Neon City']);
+  frames(1);
+  noPolice();
+});
+
+test('busted: the car rolls to a stop, and nothing of the chase is left afterwards', () => {
+  const { state: s } = driveInCity();
+  s.police.heat = 1.1;
+  frames(1);
+  s.police.heat = 1.1;
+  key('ArrowDown');
+  const chasers = () => s.police.chasers.length;
+  driveUntil(() => chasers() > 0);
+
+  // Pause and continue in the middle of it, then give up.
+  key('Escape');
+  expect(mode()).toBe('paused');
+  const z = s.police.chasers[0]!.z;
+  frames(20);
+  expect(s.police.chasers[0]!.z).toBe(z);
+  byId('endRun').click();
+  expect(popups()).toEqual([]);
+  frames(1);
+  noPolice();
+
+  key('ArrowDown', 'keyup');
+  driveInCity();
+  const best = JSON.parse(store.get('progress')!).best.city;
+  s.score = best + 500;
+  s.police.heat = 1.1;
+  frames(1);
+  key('ArrowDown');
+  sound.calls.length = 0;
+  driveUntil(() => mode() === 'crash');
+  expect(byId('bustBox').hidden).toBe(false);
+  expect(sound.calls.filter((c) => c === 'busted' || c === 'crash')).toEqual(['busted']);
+  expect(pwa.awake).toBe(false);
+  const x = s.x;
+  driveUntil(() => mode() === 'over');
+  expect(Number(byId('speed').textContent)).toBeLessThan(5);
+  expect(s.x).toBe(x);
+  expect(byId('overTitle').textContent).toBe('Busted');
+  expect(byId('chases').hidden).toBe(true);
+  expect(JSON.parse(store.get('progress')!).best.city).toBeGreaterThanOrEqual(best + 500);
+  frames(60);
+
+  key('ArrowDown', 'keyup');
+  byId('toMenu').click();
+  frames(1);
+  noPolice();
+  driveInCity();
+  noPolice();
+});
+
+test('swiping into the rail scrapes and the run goes on', () => {
+  const { state: s } = driveInCity();
+  while (s.lane > 0) { key('ArrowLeft'); frames(30); }
+  sound.calls.length = buzzes.length = 0;
+  const { speed } = s;
+  key('ArrowLeft');
+  key('ArrowLeft');
+  expect(sound.calls.filter((c) => c !== 'unlock')).toEqual(['scrape']);
+  expect(buzzes).toEqual([30]);
+  expect(s.speed).toBeCloseTo(speed * 0.85);
+  frames(60);
+  expect(mode()).toBe('play');
+  expect(s.x).toBeCloseTo(laneX(0), 1);
 });
 
 test('reflections are drawn again after the graphics context was lost', () => {

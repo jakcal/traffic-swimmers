@@ -2,6 +2,8 @@
 // The player sits at z = 0 and drives towards -z, so traffic ahead has negative z.
 
 import { CARS } from './cars/cars';
+import { createPolice } from './police/rules';
+import type { PoliceEvent, PoliceState } from './police/types';
 import { LEVEL_METRES, levelAt, stormAt, worldForLevel } from './world/rules';
 import type { WorldRules } from './world/rules';
 
@@ -20,9 +22,15 @@ export const TUNE = {
   brakeRate: 38,
   // All traffic shares one speed so rows never drift into an unbeatable wall.
   trafficSpeed: 20,
+  /** Below this the car barely gains on the traffic, and driving earns no points or levels. */
+  earnSpeed: 25,
   spawnAhead: 190,
   comboSeconds: 3.5,
   nearMissWindow: 0.7,
+  /** Metres from the road centre to the rails. */
+  railX: 8.05,
+  scrapeSpeed: 0.85,
+  scrapeCooldown: 0.6,
 };
 
 export type TrafficType = 'sedan' | 'van' | 'truck';
@@ -70,11 +78,13 @@ export type SimEvent =
   | [name: 'steer', dir: number]
   | [name: 'nearMiss', data: NearMiss]
   | [name: 'level', level: number]
-  | [name: 'crash', hit: TrafficCar];
+  | [name: 'crash', hit: TrafficCar]
+  | PoliceEvent;
 
 export interface SimState {
   car: PlayerCar;
   level: number;
+  /** The run is over: crashed, or busted if police.bust is 1. */
   crashed: boolean;
   time: number;
   speed: number;
@@ -84,7 +94,7 @@ export interface SimState {
   x: number;
   vx: number;
   score: number;
-  /** Position on the level scale: a run that starts at level 4 starts at 3000 m. Stands still while braking. */
+  /** Position on the level scale: a run that starts at level 4 starts at 3000 m. Stands still while braking or below earnSpeed. */
   distance: number;
   /** Metres driven in this run. */
   driven: number;
@@ -98,6 +108,7 @@ export interface SimState {
   frontier: number;
   /** Always left open, so there is always a way through. */
   pathLane: number;
+  police: PoliceState;
 }
 
 export interface StartOptions {
@@ -143,6 +154,7 @@ function freshState(car: PlayerCar, level: number): SimState {
     cars: [],
     frontier: -70,
     pathLane: 1,
+    police: { stars: 0, heat: 0, bust: 0, chasers: [], roadblock: null, wrecks: 0, escapes: 0 },
   };
 }
 
@@ -152,10 +164,18 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
   const input = { gas: false, brake: false };
   const pick = (list: readonly number[]) => list[Math.floor(random() * list.length)]!;
   let nextId = 1;
+  let rows = 0;
+  let bump = 0; // side of the rail that the car is bouncing against
+  let scrapedAt = -9;
+  let pushedAt = -9;
+  let pushDir = 0;
 
   function reset({ level = 1 }: StartOptions = {}) {
     Object.assign(s, freshState(car, Math.max(1, Math.floor(level))));
     input.gas = input.brake = false;
+    rows = bump = 0;
+    scrapedAt = pushedAt = -9;
+    police.reset();
     fill();
   }
 
@@ -179,6 +199,16 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
       const grip = Math.min(world.grip, worldForLevel(s.level).grip);
       // On a slippery road a lane change takes more metres.
       const slide = 1 / grip - 1;
+      if (police.roadblockDue()) {
+        // Time to react and to cross the whole road, even on full gas.
+        const slippery = Math.min(grip, worldAtRow(s.frontier - 200).grip);
+        s.frontier -= 20 + (closing + car.boost) * (1.3 + 1.1 / slippery);
+        s.pathLane = Math.floor(random() * LANES);
+        police.placeRoadblock(s.frontier, s.pathLane);
+        continue;
+      }
+      // Now and then a chase gets some open road, but not for those who never lift off the gas.
+      if (s.police.stars && !input.gas && ++rows % 3 === 0) s.frontier -= closing * 2.1;
       s.frontier -= 17 + closing * (0.62 - 0.2 * hard + 0.35 * slide) +
         (random() * (16 - 10 * hard)) / world.density;
       const from = s.pathLane;
@@ -216,12 +246,40 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
 
   function steer(dir: number) {
     if (s.crashed) return;
+    // A dodge that comes just after the push it was meant for.
+    if (dir === pushDir && s.time - pushedAt < 0.3) return;
     const lane = clamp(s.lane + dir, 0, LANES - 1);
-    if (lane === s.lane) return;
+    if (lane === s.lane) {
+      if (Math.abs(laneX(lane) - s.x) < 1) scrape(dir);
+      return;
+    }
+    bump = 0;
     s.prevLane = s.lane;
     s.lane = lane;
     s.laneChangedAt = s.time;
     onEvent('steer', dir);
+  }
+
+  function scrape(side: number) {
+    if (s.time - scrapedAt < TUNE.scrapeCooldown) return;
+    scrapedAt = s.time;
+    bump = side;
+    s.speed = Math.max(TUNE.brakeSpeed, s.speed * TUNE.scrapeSpeed);
+    s.combo = s.comboLeft = 0;
+    onEvent('scrape', side);
+  }
+
+  /** Rammed into the next lane. Not a lane change of the player, so no near miss. */
+  function push(dir: number) {
+    s.lane += dir;
+    s.prevLane = s.lane;
+    pushDir = dir;
+    pushedAt = s.time;
+  }
+
+  function crash(hit: TrafficCar) {
+    s.crashed = true;
+    onEvent('crash', hit);
   }
 
   function updateTraffic(dt: number) {
@@ -253,8 +311,7 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
       const touchZ = ((car.l + size.l) / 2) * 0.95;
       const touchX = ((car.w + size.w) / 2) * 0.88;
       if (Math.abs(c.z) < touchZ && Math.abs(c.x - s.x) < touchX) {
-        s.crashed = true;
-        onEvent('crash', c);
+        crash(c);
         return;
       }
       if (!c.passed && c.z > -touchZ) {
@@ -269,6 +326,7 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
           s.comboLeft = TUNE.comboSeconds;
           const points = 50 * Math.min(s.combo, 10);
           s.score += points;
+          police.nearMiss();
           onEvent('nearMiss', { points, combo: s.combo, side: Math.sign(c.x - s.x) });
         }
       }
@@ -279,16 +337,25 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
     if (s.crashed) return;
     s.time += dt;
     const target = input.brake ? TUNE.brakeSpeed : cruise() + (input.gas ? car.boost : 0);
-    const rate = input.brake ? TUNE.brakeRate : target > s.speed ? car.accel : 12;
+    const scraping = s.time - scrapedAt < TUNE.scrapeCooldown;
+    const rate = input.brake ? TUNE.brakeRate : target < s.speed ? 12 : scraping ? 0 : car.accel;
     s.speed += clamp(target - s.speed, -rate * dt, rate * dt);
 
     const grip = worldForLevel(s.level).grip;
     s.vx = clamp((laneX(s.lane) - s.x) * 15 * grip, -car.grip * grip, car.grip * grip);
+    if (bump) {
+      s.vx = bump * 24;
+      const reach = TUNE.railX - car.w / 2;
+      if (Math.abs(s.x + s.vx * dt) >= reach) {
+        s.vx = (bump * reach - s.x) / dt;
+        bump = 0;
+      }
+    }
     s.x += s.vx * dt;
 
     s.driven += s.speed * dt;
-    // Braking keeps level with the traffic, so it must not earn points or levels.
-    if (!input.brake) {
+    // Keeping level with the traffic is safe, so it must not earn points or levels.
+    if (!input.brake && s.speed > TUNE.earnSpeed) {
       s.distance += s.speed * dt;
       s.score += s.speed * dt * (input.gas ? 0.4 : 0.2);
     }
@@ -302,6 +369,7 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
 
     updateTraffic(dt);
     checkContacts();
+    if (!s.crashed) police.step(dt, input.gas && !input.brake);
     fill();
   }
 
@@ -310,6 +378,7 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
     reset(start);
   }
 
+  const police = createPolice(s, { emit: onEvent, cruise, crash, push, scrape });
   reset();
   return { state: s, input, reset, setCar, steer, step };
 }

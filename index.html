@@ -60,6 +60,40 @@
   #speedo { font-size: 18px; }
   #speed { font-size: 46px; font-weight: 800; font-style: italic; line-height: 1; }
 
+  /* Police: wanted stars, the open lane of a roadblock, and how close they are to stopping you. */
+  #wanted { display: flex; justify-content: center; gap: 5px; margin-top: 8px; }
+  #wanted span, #wanted b { display: block; width: 22px; height: 22px; }
+  #wanted span {
+    background: rgba(255, 255, 255, .42);
+    clip-path: polygon(50% 0, 64% 34%, 100% 37%, 72% 60%, 81% 96%, 50% 76%, 19% 96%, 28% 60%, 0 37%, 36% 34%);
+  }
+  #wanted b { background: #ffe21a; transform: scaleX(0); transform-origin: left; }
+  #lanes { display: flex; justify-content: center; gap: 4px; margin-top: 7px; }
+  #lanes i {
+    width: 26px; height: 20px; border-radius: 4px; font: 800 15px/20px system-ui, sans-serif; text-align: center;
+    color: #fff; background: #c3202c; text-shadow: none;
+  }
+  #lanes i::before { content: "×"; }
+  #lanes .open { color: #06371c; background: #2bff88; }
+  #lanes .open::before { content: "↑"; }
+  #bustBox { width: 150px; margin: 7px auto 0; font-size: 14px; text-align: center; }
+  #bustTrack { height: 8px; margin-top: 2px; border-radius: 4px; overflow: hidden; background: rgba(28, 20, 52, .6); }
+  #bust { height: 100%; background: #ff3b3b; transform: scaleX(0); transform-origin: left; }
+
+  /* A ram is coming from this side. */
+  .aim { display: flex; align-items: center; padding: 22% 10px 0; font-size: 64px; font-weight: 800; color: #fff; text-shadow: 0 0 10px #c8320a; }
+  #aimLeft { background: linear-gradient(90deg, rgba(255, 90, 31, .8), transparent 26%); }
+  #aimRight { justify-content: flex-end; background: linear-gradient(-90deg, rgba(255, 90, 31, .8), transparent 26%); }
+  [data-mode=over] .aim { display: none; }
+
+  /* The lane of a police car that is outside the picture, below the speed. */
+  .mark { top: auto; bottom: calc(env(safe-area-inset-bottom) + 3px); height: 16px; }
+  .mark::before {
+    content: ""; display: block; width: 46px; height: 16px; margin: auto; background: linear-gradient(90deg, #ff2436 50%, #2f66ff 50%);
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+  [data-mode=over] .mark { display: none; }
+
   .popup {
     position: absolute; top: 52%; transform: translate(-50%, 0); text-align: center;
     font-size: 38px; font-weight: 800; font-style: italic; color: #ffe21a;
@@ -72,7 +106,15 @@
     100% { transform: translate(-50%, -70px) scale(1); opacity: 0; }
   }
 
-  .banner { left: 50%; top: 24%; font-size: 44px; color: #fff; white-space: nowrap; animation-duration: 1.8s; }
+  /* Stays in place, right below the police display. */
+  @keyframes settle {
+    0% { transform: translate(-50%, 20px) scale(.6); opacity: 0; }
+    20% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+    100% { transform: translate(-50%, 0) scale(1); opacity: 0; }
+  }
+
+  .wreck { left: 50%; top: 40%; }
+  .banner { left: 50%; top: max(24%, calc(env(safe-area-inset-top) + 180px)); font-size: 44px; color: #fff; white-space: nowrap; animation: settle 1.8s ease-out both; }
   .banner small { font-size: 20px; }
 
   /* Start menu: texts at the top and bottom, the car in the gap between them.
@@ -122,6 +164,7 @@
   @media (min-height: 740px) { h1 { font-size: 56px; } }
   h2 { font-size: 34px; font-weight: 800; }
   .sub { margin-top: 12px; font-size: 19px; }
+  .sub + .sub { margin-top: 2px; }
   #final { margin-top: 10px; font-size: 92px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
   #record { font-size: 24px; color: #ffe21a; }
   button { font: inherit; border: 0; cursor: pointer; pointer-events: auto; touch-action: manipulation; }
@@ -163,6 +206,10 @@
 <main id="frame" data-mode="menu">
   <canvas id="view"></canvas>
   <div id="streaks" class="layer"></div>
+  <div id="aimLeft" class="layer aim" hidden>›</div>
+  <div id="aimRight" class="layer aim" hidden>‹</div>
+  <div id="mark1" class="layer mark" hidden></div>
+  <div id="mark2" class="layer mark" hidden></div>
   <div id="popups" class="layer"></div>
   <div id="flash" class="layer"></div>
 
@@ -170,6 +217,11 @@
     <div>
       <div id="score">0</div>
       <div id="comboTrack"><div id="combo"></div></div>
+      <div id="wanted" hidden>
+        <span><b id="star1"></b></span><span><b id="star2"></b></span><span><b id="star3"></b></span>
+      </div>
+      <div id="lanes" hidden><i id="lane0"></i><i id="lane1"></i><i id="lane2"></i><i id="lane3"></i></div>
+      <div id="bustBox" hidden>Break free<div id="bustTrack"><div id="bust"></div></div></div>
     </div>
     <div id="speedo">Level <span id="level">1</span><br><span id="speed">0</span> km/h</div>
   </div>
@@ -202,10 +254,11 @@
   </section>
 
   <section id="over" class="layer screen">
-    <h2>Crashed</h2>
+    <h2 id="overTitle">Crashed</h2>
     <p id="final">0</p>
     <p id="record"></p>
     <p id="stats" class="sub"></p>
+    <p id="chases" class="sub" hidden></p>
     <p id="startedIn"></p>
     <div class="spacer"></div>
     <div id="overNotices"></div>
