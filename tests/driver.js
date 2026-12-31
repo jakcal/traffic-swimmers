@@ -50,11 +50,11 @@ function plan(s) {
     return true;
   };
   // Fewest lane changes to reach the end of view (or get as far as possible).
-  const memo = new Map();
+  const memo = new Array(LANES * (VIEW + 1));
   const best = (l, i) => {
     if (i >= VIEW) return { far: VIEW, cost: 0, dir: 0 };
-    const key = l * 1000 + i;
-    if (memo.has(key)) return memo.get(key);
+    const key = l * (VIEW + 1) + i;
+    if (memo[key]) return memo[key];
     let top = { far: i, cost: 0, dir: 0 };
     const consider = (r, cost, dir) => {
       if (r.far > top.far || (r.far === top.far && r.cost + cost < top.cost)) {
@@ -68,7 +68,7 @@ function plan(s) {
     }
     // Considered last, so on a tie the driver moves early instead of waiting.
     if (clear(l, i + 1, i + 1)) consider(best(l, i + 1), 0, 0);
-    memo.set(key, top);
+    memo[key] = top;
     return top;
   };
   return best(s.lane, 0);
