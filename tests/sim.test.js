@@ -1,12 +1,14 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { createSim, laneX, LANES, TYPES } from '../src/sim';
+import { createSim, laneX, LANES, TUNE, TYPES } from '../src/sim';
+import { fogAt, viewAhead, worldForLevel, WORLDS } from '../src/world/rules';
 import { CARS } from '../src/cars/cars';
 import { makeCar } from '../src/cars/models';
 import { drive, rng, RUNS } from './driver';
 
 test('braking in time always saves you, at any level', () => {
   let stops = 0;
+  const seen = new Map(WORLDS.map((w) => [w.id, 0]));
   for (const car of CARS) for (const seed of RUNS.slice(0, 20)) {
     const sim = createSim({ random: rng(seed) });
     sim.setCar(car);
@@ -15,9 +17,13 @@ test('braking in time always saves you, at any level', () => {
     while (s.time < 60) {
       const closing = s.speed - 20;
       const needed = (closing * closing) / (2 * 38) + closing * 0.1 + 12;
+      // Fog and storms never hide the stretch needed to stop, with 0.6 s to react.
+      const world = worldForLevel(s.level);
+      const view = viewAhead(fogAt(world, s.storm));
+      assert.ok(needed + closing * 0.5 + (car.l + TYPES.truck.l) / 2 < view, `${world.id} hides traffic`);
       const ahead = s.cars.some((c) => c.z < 0 && -c.z < needed &&
         (c.lane === s.lane || c.lane + c.signal === s.lane || Math.abs(c.x - s.x) < 2.2));
-      if (ahead && !sim.input.brake) stops++;
+      if (ahead && !sim.input.brake) { stops++; seen.set(world.id, seen.get(world.id) + 1); }
       sim.input.brake = ahead;
       sim.step(1 / 60);
       assert.ok(!s.crashed, `${car.id} seed ${seed} at ${s.time.toFixed(1)} s`);
@@ -28,7 +34,8 @@ test('braking in time always saves you, at any level', () => {
       if (ahead && open) sim.steer(dir);
     }
   }
-  console.log(`${stops} emergency brakes, no crash`);
+  console.log(`${stops} emergency brakes, no crash`, Object.fromEntries(seen));
+  for (const [id, n] of seen) assert.ok(n > 100, `${id} is hardly tested`);
 });
 
 test('it gets harder with distance', () => {
@@ -63,8 +70,9 @@ test('doing nothing crashes', () => {
   }
 });
 
-test('traffic never overlaps other traffic', () => {
+test.each([1, 4, 7, 10, 13, 16, 40])('traffic never overlaps other traffic, from level %i', (level) => {
   const sim = createSim({ random: rng(5) });
+  sim.reset({ level });
   for (let i = 0; i < 60 * 120; i++) {
     sim.step(1 / 60);
     sim.state.crashed = false;
@@ -90,6 +98,108 @@ test('lanes stay in bounds, brake slows, gas speeds up', () => {
   };
   assert.ok(run('gas') > 40);
   assert.ok(run('brake') < 26);
+});
+
+test('braking earns no points and no levels', () => {
+  const sim = createSim({ random: rng(6) });
+  sim.input.brake = true;
+  while (sim.state.time < 120) sim.step(1 / 60);
+  assert.ok(!sim.state.crashed);
+  assert.ok(sim.state.driven > 2000);
+  assert.deepEqual([sim.state.distance, sim.state.level, sim.state.score], [0, 1, 0]);
+});
+
+test('late lane changes earn more and more, until the combo runs out', () => {
+  const points = [];
+  const sim = createSim({
+    random: rng(1),
+    onEvent: (name, data) => { if (name === 'nearMiss') points.push(data.points); },
+  });
+  const s = sim.state;
+  /** Leaves the lane of a car `ahead` metres away and drives past it. */
+  const pass = (ahead) => {
+    s.cars = [{
+      id: 1, type: 'sedan', paint: 0, lane: s.lane, x: laneX(s.lane), z: -ahead,
+      swerveAt: null, signal: 0, signalLeft: 0, passed: false,
+    }];
+    s.frontier = -1e6; // no other traffic
+    sim.steer(s.lane === 1 ? 1 : -1);
+    while (s.cars.length) sim.step(1 / 60);
+    assert.ok(!s.crashed);
+  };
+  const wait = (seconds) => { for (const end = s.time + seconds; s.time < end;) sim.step(1 / 60); };
+
+  pass(40); // in good time, so no points
+  assert.deepEqual(points, []);
+  for (let i = 0; i < 12; i++) pass(14);
+  assert.deepEqual(points, [50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 500, 500]);
+  assert.equal(s.combo, 12);
+  wait(TUNE.comboSeconds);
+  assert.equal(s.combo, 0);
+  pass(14);
+  assert.equal(points.at(-1), 50);
+});
+
+test('a run can start at any world', () => {
+  const sim = createSim({ random: rng(2) });
+  const s = sim.state;
+  for (const level of [1, 4, 13, 31]) {
+    sim.reset({ level });
+    assert.deepEqual([s.level, s.distance, s.driven, s.score], [level, (level - 1) * TUNE.levelMetres, 0, 0]);
+    const levels = [];
+    while (s.driven < 1005) {
+      sim.step(1 / 60);
+      s.crashed = false;
+      if (levels.at(-1) !== s.level) levels.push(s.level);
+    }
+    assert.deepEqual(levels, [level, level + 1]);
+    assert.ok(Math.abs(s.distance - s.driven - (level - 1) * TUNE.levelMetres) < 1e-6);
+  }
+  sim.reset();
+  assert.equal(s.level, 1);
+});
+
+test('starting late is as hard as driving there', () => {
+  const cruiseAt = (setup) => {
+    const sim = createSim({ random: rng(4) });
+    setup(sim);
+    for (let i = 0; i < 300; i++) { sim.step(1 / 60); sim.state.crashed = false; }
+    return sim.state.speed;
+  };
+  const started = cruiseAt((sim) => sim.reset({ level: 13 }));
+  const driven = cruiseAt((sim) => { sim.state.distance = 12000; });
+  assert.ok(Math.abs(started - driven) < 0.01);
+  assert.ok(started > cruiseAt((sim) => sim.reset({ level: 10 })) + 0.5);
+  assert.ok(started < cruiseAt((sim) => sim.reset({ level: 28 })) - 0.5);
+});
+
+test('worlds change the driving', () => {
+  const drivenIn = (level) => {
+    const sim = createSim({ random: rng(8) });
+    sim.reset({ level });
+    const seen = new Map();
+    for (let i = 0; i < 60 * 30; i++) {
+      sim.step(1 / 60);
+      sim.state.crashed = false;
+      for (const c of sim.state.cars) seen.set(c.id, c.type);
+    }
+    const trucks = [...seen.values()].filter((t) => t === 'truck').length;
+    return { perKm: (seen.size / sim.state.driven) * 1000, trucks: trucks / seen.size };
+  };
+  const [coast, city, desert] = [16, 19, 22].map(drivenIn);
+  assert.ok(city.perKm > coast.perKm * 1.05);
+  assert.ok(desert.trucks > coast.trucks * 2);
+
+  const laneChange = (level) => {
+    const sim = createSim({ random: rng(1) });
+    sim.reset({ level });
+    sim.state.cars = [];
+    sim.steer(1);
+    while (Math.abs(sim.state.x - laneX(2)) > 0.15) sim.step(1 / 240);
+    return sim.state.time;
+  };
+  const [dry, wet, icy] = [1, 10, 13].map(laneChange);
+  assert.ok(wet > dry * 1.2 && icy > wet * 1.15 && icy < 0.7);
 });
 
 test('models match their collision size', () => {
