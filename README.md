@@ -1,5 +1,7 @@
 # Traffic Swimmers
 
+**Play: https://jakcal.github.io/traffic-swimmers/**
+
 Vertical traffic racer for the browser. Three.js and TypeScript, no game engine.
 It installs to the home screen and works offline after the first visit.
 
