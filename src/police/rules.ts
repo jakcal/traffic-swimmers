@@ -380,9 +380,9 @@ export function createPolice(s: SimState, { emit, cruise, crash, push, scrape }:
       roadblockIn = POLICE.secondsBetweenRoadblocks;
       return;
     }
-    if (Math.abs(block.z) > ((s.car.l + size.l) / 2) * 0.95) return;
+    if (Math.abs(block.z) > ((s.car.l + size.l) / 2) * TUNE.hitLength) return;
     for (let lane = 0; lane < LANES; lane++) {
-      if (lane === block.openLane || Math.abs(laneX(lane) - s.x) > ((s.car.w + size.w) / 2) * 0.88) continue;
+      if (lane === block.openLane || Math.abs(laneX(lane) - s.x) > ((s.car.w + size.w) / 2) * TUNE.hitWidth) continue;
       crash({
         id: 0, type: 'sedan', paint: 0, lane, x: laneX(lane), z: block.z,
         swerveAt: null, signal: 0, signalLeft: 0, passed: true,
