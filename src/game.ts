@@ -162,6 +162,17 @@ function onEvent(...event: SimEvent) {
     case 'crash':
       startCrash(data);
       break;
+    case 'nitro':
+      audio.nitro();
+      hud.banner('Nitro!', 'Smash through');
+      navigator.vibrate?.(40);
+      break;
+    case 'smash':
+      audio.smash(data.x);
+      view.smash(data.x);
+      hud.smash(data);
+      navigator.vibrate?.(30);
+      break;
     case 'wanted':
       audio.wanted(data);
       hud.police(name, data);
@@ -228,6 +239,7 @@ function rollOut(end: { t: number; speed: number }, dt: number): number {
   const { chasers, roadblock } = s.police;
   for (const car of s.cars) car.z += closing;
   if (roadblock) roadblock.z += closing;
+  if (s.pickup) s.pickup.z += closing;
   for (const c of chasers) {
     if (c.state === 'wrecked') c.z += speed * dt;
     else {

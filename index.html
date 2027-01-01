@@ -72,6 +72,11 @@
   #gas.on { color: #26203f; background: #ffe21a; border-color: #fff; }
   #speed { font-size: 46px; font-weight: 800; font-style: italic; line-height: 1; }
 
+  /* Empty but still visible: the nitro is over, the protection not yet. */
+  #nitroBox { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 118px); width: 110px; margin-left: -55px; font-size: 15px; text-align: center; color: #7fe3ff; }
+  #nitroTrack { height: 9px; border-radius: 5px; overflow: hidden; background: rgba(28, 20, 52, .6); }
+  #nitro { height: 100%; background: #2fd0ff; transform: scaleX(0); transform-origin: left; }
+
   /* Police: wanted stars, the open lane of a roadblock, and how close they are to stopping you. */
   #wanted { display: flex; justify-content: center; gap: 5px; margin-top: 8px; }
   #wanted span, #wanted b { display: block; width: 22px; height: 22px; }
@@ -235,6 +240,7 @@
       <div id="lanes" hidden><i id="lane0"></i><i id="lane1"></i><i id="lane2"></i><i id="lane3"></i></div>
       <div id="bustBox" hidden>Break free<div id="bustTrack"><div id="bust"></div></div></div>
     </div>
+    <div id="nitroBox" hidden>Nitro<div id="nitroTrack"><div id="nitro"></div></div></div>
     <div id="speedo">Level <span id="level">1</span><br><span id="speed">0</span><br>km/h</div>
   </div>
 

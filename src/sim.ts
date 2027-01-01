@@ -31,6 +31,23 @@ export const TUNE = {
   railX: 8.05,
   scrapeSpeed: 0.85,
   scrapeCooldown: 0.6,
+
+  /** Hitbox as a part of the car's size. The narrow one counts while the player is already pulling away. */
+  hitLength: 0.88,
+  hitWidth: 0.8,
+  hitWidthLeaving: 0.58,
+
+  nitroSeconds: 4,
+  nitroBoost: 24,
+  /** After the nitro: time to slow down again, still unbreakable. */
+  nitroGrace: 1,
+  nitroSlowdown: 30,
+  /** Metres of road between two canisters, measured along the traffic. */
+  nitroFirst: 250,
+  nitroEvery: 700,
+  nitroSpread: 500,
+  smashPoints: 100,
+  blockPoints: 500,
 };
 
 export type TrafficType = 'sedan' | 'van' | 'truck';
@@ -66,6 +83,21 @@ export interface TrafficCar {
   signal: number;
   signalLeft: number;
   passed: boolean;
+  /** Knocked away by a player on nitro: to which side, and for how long now. */
+  thrown?: { side: number; t: number };
+}
+
+/** A nitro canister. It moves along with the traffic. */
+export interface Pickup {
+  lane: number;
+  x: number;
+  z: number;
+}
+
+export interface Smash {
+  points: number;
+  /** Metres to the right of the player. */
+  x: number;
 }
 
 export interface NearMiss {
@@ -79,6 +111,8 @@ export type SimEvent =
   | [name: 'nearMiss', data: NearMiss]
   | [name: 'level', level: number]
   | [name: 'crash', hit: TrafficCar]
+  | [name: 'nitro', seconds: number]
+  | [name: 'smash', data: Smash]
   | PoliceEvent;
 
 export interface SimState {
@@ -109,6 +143,11 @@ export interface SimState {
   /** Always left open, so there is always a way through. */
   pathLane: number;
   police: PoliceState;
+  pickup: Pickup | null;
+  /** Seconds of nitro left. */
+  nitro: number;
+  /** Cars are knocked away instead of ending the run. Lasts a little longer than the nitro. */
+  unbreakable: boolean;
 }
 
 export interface StartOptions {
@@ -155,6 +194,9 @@ function freshState(car: PlayerCar, level: number): SimState {
     frontier: -70,
     pathLane: 1,
     police: { stars: 0, heat: 0, bust: 0, chasers: [], roadblock: null, wrecks: 0, escapes: 0 },
+    pickup: null,
+    nitro: 0,
+    unbreakable: false,
   };
 }
 
@@ -169,12 +211,18 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
   let scrapedAt = -9;
   let pushedAt = -9;
   let pushDir = 0;
+  let nitroIn = 0; // metres of traffic until the next canister
+  let grace = 0;
+  let smashedBlock = -1;
 
   function reset({ level = 1 }: StartOptions = {}) {
     Object.assign(s, freshState(car, Math.max(1, Math.floor(level))));
     input.gas = input.brake = false;
     rows = bump = 0;
     scrapedAt = pushedAt = -9;
+    nitroIn = TUNE.nitroFirst;
+    grace = 0;
+    smashedBlock = -1;
     police.reset();
     fill();
   }
@@ -207,6 +255,7 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
         police.placeRoadblock(s.frontier, s.pathLane);
         continue;
       }
+      const before = s.frontier;
       // Now and then a chase gets some open road, but not for those who never lift off the gas.
       if (s.police.stars && !input.gas && ++rows % 3 === 0) s.frontier -= closing * 2.1;
       s.frontier -= 17 + closing * (0.62 - 0.2 * hard + 0.35 * slide) +
@@ -216,6 +265,7 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
       // Crossing two lanes takes longer, so leave room for it.
       if (Math.abs(s.pathLane - from) === 2) s.frontier -= 8 + closing * (0.2 + 0.3 * slide);
       spawnRow(s.frontier, world);
+      placeNitro(before);
     }
   }
 
@@ -242,6 +292,48 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
         passed: false,
       });
     }
+  }
+
+  /** Halfway between two rows, so that every lane can hold one. */
+  function placeNitro(before: number) {
+    nitroIn -= before - s.frontier;
+    if (nitroIn > 0 || s.pickup) return;
+    nitroIn = TUNE.nitroEvery + random() * TUNE.nitroSpread;
+    const lane = Math.floor(random() * LANES);
+    s.pickup = { lane, x: laneX(lane), z: (before + s.frontier) / 2 };
+  }
+
+  function updateNitro(dt: number) {
+    const { pickup } = s;
+    if (pickup) {
+      pickup.z += (s.speed - TUNE.trafficSpeed) * dt;
+      if (Math.abs(pickup.z) < car.l / 2 + 0.8 && Math.abs(pickup.x - s.x) < 1.6) {
+        s.pickup = null;
+        s.nitro = TUNE.nitroSeconds;
+        grace = TUNE.nitroGrace;
+        s.unbreakable = true;
+        onEvent('nitro', s.nitro);
+      } else if (pickup.z > 25) s.pickup = null;
+    }
+    if (s.nitro > 0) s.nitro = Math.max(0, s.nitro - dt);
+    else if (s.unbreakable && (grace -= dt) <= 0) s.unbreakable = !roadIsClear();
+  }
+
+  /** Room to react and brake in the player's own lane, so that the protection never ends right behind a car. */
+  function roadIsClear(): boolean {
+    const closing = s.speed - TUNE.trafficSpeed;
+    const need = closing * 0.6 + closing ** 2 / (2 * TUNE.brakeRate) + car.l;
+    for (const c of s.cars) {
+      if (c.thrown || c.z > car.l || c.z < -need - TYPES[c.type].l / 2) continue;
+      if (c.lane === s.lane || Math.abs(c.x - s.x) < 2.4 || (c.signalLeft > 0 && c.lane + c.signal === s.lane)) return false;
+    }
+    const block = s.police.roadblock;
+    return !block || block.openLane === s.lane || block.z > car.l || block.z < -need - 3;
+  }
+
+  function smash(x: number, points: number) {
+    s.score += points;
+    onEvent('smash', { points, x: x - s.x });
   }
 
   function steer(dir: number) {
@@ -278,6 +370,14 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
   }
 
   function crash(hit: TrafficCar) {
+    if (s.unbreakable) {
+      const block = s.police.roadblock;
+      if (block && block.id !== smashedBlock) {
+        smashedBlock = block.id;
+        smash(hit.x, TUNE.blockPoints);
+      }
+      return;
+    }
     s.crashed = true;
     onEvent('crash', hit);
   }
@@ -287,6 +387,12 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
     s.frontier += closing * dt;
     for (const c of s.cars) {
       c.z += closing * dt;
+      if (c.thrown) {
+        c.thrown.t += dt;
+        c.z -= closing * 0.7 * dt;
+        c.x += c.thrown.side * 13 * dt;
+        continue;
+      }
       if (c.swerveAt !== null && c.z > c.swerveAt) {
         c.swerveAt = null;
         c.signal = c.lane === 0 ? 1 : c.lane === LANES - 1 ? -1 : pick([-1, 1]);
@@ -301,18 +407,26 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
       if (c.signal && c.signalLeft <= 0 && Math.abs(tx - c.x) < 0.01) c.signal = 0;
     }
     let kept = 0;
-    for (const c of s.cars) if (c.z < 25) s.cars[kept++] = c;
+    for (const c of s.cars) if (c.z < 25 && !(c.thrown && c.thrown.t > 1.2)) s.cars[kept++] = c;
     s.cars.length = kept;
   }
 
   function checkContacts() {
     for (const c of s.cars) {
+      if (c.thrown) continue;
       const size = TYPES[c.type];
-      const touchZ = ((car.l + size.l) / 2) * 0.95;
-      const touchX = ((car.w + size.w) / 2) * 0.88;
+      const touchZ = ((car.l + size.l) / 2) * TUNE.hitLength;
+      const leaving = (s.x - c.x) * s.vx > 0;
+      const touchX = ((car.w + size.w) / 2) * (leaving ? TUNE.hitWidthLeaving : TUNE.hitWidth);
       if (Math.abs(c.z) < touchZ && Math.abs(c.x - s.x) < touchX) {
-        crash(c);
-        return;
+        if (!s.unbreakable) {
+          crash(c);
+          return;
+        }
+        c.passed = true;
+        c.thrown = { side: Math.sign(c.x - s.x) || (c.x < 0 ? -1 : 1), t: 0 };
+        smash(c.x, TUNE.smashPoints);
+        continue;
       }
       if (!c.passed && c.z > -touchZ) {
         c.passed = true;
@@ -336,9 +450,11 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
   function step(dt: number) {
     if (s.crashed) return;
     s.time += dt;
-    const target = input.brake ? TUNE.brakeSpeed : cruise() + (input.gas ? car.boost : 0);
+    const target = input.brake ? TUNE.brakeSpeed : cruise() + (input.gas ? car.boost : 0) + (s.nitro > 0 ? TUNE.nitroBoost : 0);
     const scraping = s.time - scrapedAt < TUNE.scrapeCooldown;
-    const rate = input.brake ? TUNE.brakeRate : target < s.speed ? 12 : scraping ? 0 : car.accel;
+    const rate = input.brake ? TUNE.brakeRate
+      : target < s.speed ? (s.unbreakable ? TUNE.nitroSlowdown : 12)
+      : scraping ? 0 : car.accel + (s.nitro > 0 ? 25 : 0);
     s.speed += clamp(target - s.speed, -rate * dt, rate * dt);
 
     const grip = worldForLevel(s.level).grip;
@@ -368,6 +484,7 @@ export function createSim({ random = Math.random, onEvent = () => {} }: SimOptio
     if (s.comboLeft > 0 && (s.comboLeft -= dt) <= 0) s.combo = 0;
 
     updateTraffic(dt);
+    updateNitro(dt);
     checkContacts();
     if (!s.crashed) police.step(dt, input.gas && !input.brake);
     fill();

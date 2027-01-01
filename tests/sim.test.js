@@ -76,7 +76,7 @@ test.each([1, 4, 7, 10, 13, 16, 40])('traffic never overlaps other traffic, from
   for (let i = 0; i < 60 * 120; i++) {
     sim.step(1 / 60);
     sim.state.crashed = false;
-    const { cars } = sim.state;
+    const cars = sim.state.cars.filter((c) => !c.thrown); // nitro throws them through the air
     for (const a of cars) for (const b of cars) {
       if (a.id >= b.id) continue;
       assert.ok(

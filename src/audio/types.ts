@@ -25,6 +25,10 @@ export interface GameAudio {
   nearMiss(combo: number, side: number): void;
   level(level: number): void;
   crash(): void;
+  /** A nitro canister was picked up. */
+  nitro(): void;
+  /** A car was knocked away, x metres to the right of the player. */
+  smash(x: number): void;
   /** A star was won. */
   wanted(stars: number): void;
   /** side: -1 the roadblock leaves an open lane to the left of the player, 1 to the right, 0 straight ahead */

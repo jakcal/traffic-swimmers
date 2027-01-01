@@ -24,7 +24,7 @@ export function createTrafficModels(scene: THREE.Scene) {
     const paint = car.paint % PAINTS.length;
     const pool = pools[car.type][paint]!;
     const model = pool.pop() ?? build(car.type, PAINTS[paint]!);
-    model.rotation.y = 0;
+    model.rotation.set(0, 0, 0);
     scene.add(model);
     const entry = { model, pool, seen: pass };
     live.set(car.id, entry);
@@ -38,7 +38,9 @@ export function createTrafficModels(scene: THREE.Scene) {
       for (const car of s.cars) {
         const entry = live.get(car.id) ?? take(car);
         entry.seen = pass;
-        entry.model.position.set(car.x, 0, car.z);
+        const { thrown } = car;
+        entry.model.position.set(car.x, thrown ? Math.max(0, 7 * thrown.t - 7 * thrown.t ** 2) : 0, car.z);
+        if (thrown) entry.model.rotation.set(0, -thrown.side * thrown.t * 5, -thrown.side * thrown.t * 4);
         const [left, right] = entry.model.userData.blinkers;
         left!.visible = blink && car.signal < 0;
         right!.visible = blink && car.signal > 0;

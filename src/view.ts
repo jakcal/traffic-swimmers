@@ -5,6 +5,7 @@ import type { Band } from './cameras';
 import type { Car } from './cars/cars';
 import { makeCar } from './cars/models';
 import type { CarModel } from './cars/models';
+import { createNitroView } from './nitro';
 import { createParticles } from './particles';
 import { createPoliceView } from './police/view';
 import { createQuality } from './quality';
@@ -44,6 +45,7 @@ export function createView(canvas: HTMLElement, frame: HTMLElement, sim: Sim, fi
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const police = createPoliceView(scene, calm);
   const sparks = createParticles(scene, { count: 48, color: '#ffc46b', map: softSpot(), bright: true, gravity: 14, stretch: 6 });
+  const nitro = createNitroView(scene);
   const marks: ChaserMark[] = [0, 1].map(() => ({ shown: false, x: 0.5 }));
   const point = new THREE.Vector3();
   const chase = createChase(camera);
@@ -155,10 +157,21 @@ export function createView(canvas: HTMLElement, frame: HTMLElement, sim: Sim, fi
       scrapeTime = 0;
       chase.shake(0.2);
     },
+    /** A car is knocked away, x metres to the right of the player. */
+    smash(x: number) {
+      chase.shake(0.3);
+      for (let i = 0; i < 14; i++) {
+        sparks.emit(
+          s.x + x * 0.5, 0.7, -s.car.l / 2, (Math.random() - 0.5) * 14, 2 + Math.random() * 6, Math.random() * 14,
+          0.14 + Math.random() * 0.1, 0.3 + Math.random() * 0.3,
+        );
+      }
+    },
     /** Forgets the effects of the last run. */
     reset() {
       scrapeSide = turn = 0;
       sparks.clear();
+      nitro.clear();
       police.clear();
       chase.reset();
       for (const mark of marks) mark.shown = false;
@@ -183,6 +196,7 @@ export function createView(canvas: HTMLElement, frame: HTMLElement, sim: Sim, fi
       traffic.update(s, time);
       drawPlayer(dt, speed, crash);
       sparks.update(dt);
+      nitro.update(s, dt, time);
       const rammed = police.update(s, dt, time, speed);
       if (rammed) chase.shake(0.35);
       if (band) placeMenu(camera, s.x, time, menuDistance);

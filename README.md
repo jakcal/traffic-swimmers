@@ -12,6 +12,8 @@ From level 3 on, near misses and gas bring the police. Cut close past traffic so
 or keep clear of trouble until they give up. Three stars bring a roadblock with one open lane. Crawling on the
 brakes or getting boxed in ends the run. Swiping into the rail costs speed and the combo.
 
+Blue canisters give four seconds of nitro: much faster, and cars in the way are knocked aside.
+
 Every three levels lead into a new world. Once reached, a run can start there.
 
 ```

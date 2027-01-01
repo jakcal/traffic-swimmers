@@ -206,6 +206,13 @@ export function createAudio(): GameAudio {
     roadblock(side) {
       play('warning', { volume: 0.8, pan: side * 0.6 });
     },
+    nitro() {
+      play('levelUp', { volume: 0.5, rate: 1.35 });
+      play('carPass1', { volume: 0.7, rate: 0.7, endRate: 1.6 });
+    },
+    smash(x) {
+      play('ram', { volume: 0.9, rate: 0.85 + Math.random() * 0.3, pan: panOf(x) });
+    },
     wreck(x, z) {
       play('wreck', { volume: 1 / (1 + Math.hypot(x, z) / 30), pan: panOf(x) });
       play('chime', { volume: 0.4, rate: comboPitch(6), delay: 0.25 });

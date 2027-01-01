@@ -1,7 +1,7 @@
 // Numbers on screen, popups and the game-over text.
 import { el } from './dom';
 import type { PoliceEvent } from './police/types';
-import type { NearMiss, SimState } from './sim';
+import type { NearMiss, SimState, Smash } from './sim';
 import { LANES, TUNE } from './sim';
 import type { ChaserMark } from './view';
 
@@ -52,6 +52,8 @@ export function createHud(frame: HTMLElement) {
   const starBars = ['star1', 'star2', 'star3'].map(bar);
   const bustBox = visible('bustBox');
   const bust = bar('bust');
+  const nitroBox = visible('nitroBox');
+  const nitro = bar('nitro');
   const laneBox = visible('lanes');
   const openLane = on<number>(-1, (open: number) => {
     for (let l = 0; l < LANES; l++) el(`lane${l}`).className = l === open ? 'open' : '';
@@ -125,6 +127,8 @@ export function createHud(frame: HTMLElement) {
     update(s: SimState, speed: number, boost: boolean, marks = NO_MARKS) {
       updatePolice(s, marks);
       score(Math.floor(s.score));
+      nitroBox(s.unbreakable && !s.crashed);
+      nitro(s.nitro / TUNE.nitroSeconds);
       level(s.level);
       speedo(Math.round(speed * 3.6));
       const left = Math.max(0, s.comboLeft / TUNE.comboSeconds);
@@ -137,6 +141,11 @@ export function createHud(frame: HTMLElement) {
     nearMiss({ points, combo: chain, side }: NearMiss) {
       const box = popup('popup', `+${points}`, chain > 1 ? `Near miss ×${chain}` : 'Near miss', 800);
       box.style.left = side < 0 ? '27%' : '73%';
+    },
+
+    smash({ points, x }: Smash) {
+      const box = popup('popup', `+${points}`, 'Smashed', 800);
+      box.style.left = x < 0 ? '30%' : '70%';
     },
 
     banner: showBanner,

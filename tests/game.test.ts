@@ -54,7 +54,7 @@ vi.mock('../src/audio', () => ({
     const log = (name: string) => () => { sound.calls.push(name); };
     return {
       unlock: log('unlock'), steer: log('steer'), nearMiss: log('nearMiss'), level: log('level'), crash: log('crash'),
-      wanted: log('wanted'), roadblock: log('roadblock'), wreck: log('wreck'), escaped: log('escaped'), busted: log('busted'), scrape: log('scrape'),
+      wanted: log('wanted'), roadblock: log('roadblock'), wreck: log('wreck'), escaped: log('escaped'), busted: log('busted'), scrape: log('scrape'), nitro: log('nitro'), smash: log('smash'),
       setWorld: (id) => { sound.calls.push(`world ${id}`); },
       update(frame: AudioFrame) {
         sound.frames++;
