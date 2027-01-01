@@ -149,6 +149,14 @@ function driveUntil(done: () => boolean) {
   expect(done()).toBe(true);
 }
 
+/** Straight on, without the nitro that would save the car. */
+function driveUntilOver() {
+  driveUntil(() => {
+    games[0]!.state.pickup = null;
+    return mode() === 'over';
+  });
+}
+
 beforeAll(async () => {
   for (const [, id, rest] of html.matchAll(/ id="(\w+)"([^>]*)>/g)) {
     elements.set(id!, Object.assign(new FakeElement(), { id, hidden: rest!.includes('hidden') }));
@@ -243,7 +251,7 @@ test('drive, pause, resume, crash and see the score', () => {
   driveUntil(() => mode() === 'crash');
   expect(sound.calls).toContain('crash');
   expect(pwa.awake).toBe(false);
-  driveUntil(() => mode() === 'over');
+  driveUntilOver();
   key('ArrowUp', 'keyup');
   expect(byId('stats').textContent).toMatch(/^Level 1 · \d\.\d km · \d+ near miss/);
   expect(byId('startedIn').textContent).toBe('Started in Sunset Coast');
@@ -262,7 +270,7 @@ test('reaching the city names it, opens it, and lets the next run start there', 
   const banner = byId('popups').children.at(-1)!;
   expect([banner.textContent, banner.children[0]!.textContent]).toEqual(['Neon City', 'You can start here now']);
   expect(sound.modes.at(-1)).toBe('play');
-  driveUntil(() => mode() === 'over');
+  driveUntilOver();
 
   byId('toMenu').click();
   expect(mode()).toBe('menu');
@@ -277,7 +285,7 @@ test('reaching the city names it, opens it, and lets the next run start there', 
   goButtons[0]!.click();
   frames(2);
   expect(byId('level').textContent).toBe('4');
-  driveUntil(() => mode() === 'over');
+  driveUntilOver();
   expect(byId('stats').textContent).toMatch(/^Level 4 · 0\.\d km/);
   expect(JSON.parse(store.get('progress')!)).toMatchObject({ level: 4, start: 'city' });
 });
@@ -296,7 +304,7 @@ test('pause from the screen, then end the run and keep its score', () => {
   pointer('pointerdown', 100, 400);
   pointer('pointerup', 100, 400);
   expect(mode()).toBe('play');
-  driveUntil(() => mode() === 'over');
+  driveUntilOver();
   expect(byId('record').textContent).toBe('New best!');
 
   goButtons[1]!.click();
@@ -315,6 +323,7 @@ function driveInCity(): Sim {
   byId('worlds').children[1]!.click();
   goButtons[0]!.click();
   sim.state.cars = [];
+  sim.state.pickup = null; // nitro would smash what these tests put on the road
   sim.state.frontier = -1e6;
   frames(1);
   return sim;
@@ -328,6 +337,25 @@ const escapes = () => JSON.parse(store.get('progress')!).escapes;
 const car = (lane: number, z: number): TrafficCar => ({
   id: 1e6 - z, type: 'sedan', paint: 0, lane, x: laneX(lane), z,
   swerveAt: null, signal: 0, signalLeft: 0, passed: false,
+});
+
+test('nitro: picked up, a car is smashed, and a new run starts without it', () => {
+  const { state: s } = driveInCity();
+  s.pickup = { lane: s.lane, x: laneX(s.lane), z: -10 };
+  s.cars = [car(s.lane, -40)];
+  driveUntil(() => sound.calls.includes('smash'));
+  expect(sound.calls).toContain('nitro');
+  expect(popups()).toEqual(['Nitro!', '+100']);
+  expect(byId('nitroBox').hidden).toBe(false);
+  expect(mode()).toBe('play');
+  driveUntil(() => !s.unbreakable);
+  frames(1);
+  expect(byId('nitroBox').hidden).toBe(true);
+  s.nitro = 2;
+  s.unbreakable = true;
+  byId('pause').click();
+  byId('endRun').click();
+  expect([s.nitro, s.unbreakable]).toEqual([0, false]);
 });
 
 test('a chase: wanted, a wreck, an escape, then a roadblock ends the run', () => {
@@ -357,6 +385,7 @@ test('a chase: wanted, a wreck, an escape, then a roadblock ends the run', () =>
     s.police.heat = 0.5;
     s.frontier = Math.max(s.frontier, -180); // the rules only look for a place near the player
     if (!s.police.roadblock) s.cars = [];
+    s.pickup = null;
     return s.police.roadblock !== null;
   });
   frames(1);
@@ -364,6 +393,7 @@ test('a chase: wanted, a wreck, an escape, then a roadblock ends the run', () =>
   expect(popups().at(-1)).toBe('Roadblock');
   expect(byId('lanes').hidden).toBe(false);
   s.cars = [];
+  s.pickup = null;
   s.frontier = -1e6;
   s.police.roadblock!.openLane = s.lane ? 0 : 3;
   driveUntil(() => { s.police.chasers = []; return mode() === 'crash'; });
